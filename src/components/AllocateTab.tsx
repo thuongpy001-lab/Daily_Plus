@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Calculator,
@@ -6,14 +6,8 @@ import {
   Copy,
   Check,
   Download,
-  Share2,
   AlertCircle,
   CheckCircle2,
-  Sparkles,
-  Info,
-  Layers,
-  ArrowUpRight,
-  ReceiptText,
   RotateCcw,
   Edit3,
   Save,
@@ -25,9 +19,11 @@ import {
   Zap,
   CreditCard,
   Landmark,
-  Wallet,
   HeartHandshake,
   PiggyBank,
+  Mic,
+  MicOff,
+  ReceiptText,
 } from 'lucide-react';
 import { AppSettings, AllocationRecord, FundAllocationResult } from '../types';
 import {
@@ -39,6 +35,7 @@ import {
 } from '../utils/formatters';
 import { exportSingleRecordToExcel } from '../utils/excel';
 import { calculateExactAllocations } from '../utils/calculator';
+import { parseVietnameseSpokenNumber } from '../utils/voiceNumberParser';
 import { FundIcon } from './FundIcon';
 
 export function renderStorageBadge(storageName?: string, className = '') {
@@ -117,6 +114,25 @@ export const AllocateTab: React.FC<AllocateTabProps> = ({
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [completedFundIds, setCompletedFundIds] = useState<Record<string, boolean>>({});
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  // Voice input state
+  const [isListening, setIsListening] = useState<boolean>(false);
+  const [voiceTranscript, setVoiceTranscript] = useState<string | null>(null);
+  const [voiceError, setVoiceError] = useState<string | null>(null);
+  const recognitionRef = useRef<any>(null);
+
+  // Clean up speech recognition on unmount
+  useEffect(() => {
+    return () => {
+      if (recognitionRef.current) {
+        try {
+          recognitionRef.current.abort();
+        } catch {
+          // Ignore cleanup errors
+        }
+      }
+    };
+  }, []);
 
   // Sync house rent input when settings change
   useEffect(() => {
@@ -206,6 +222,112 @@ export const AllocateTab: React.FC<AllocateTabProps> = ({
     setIsEditingRent(false);
   };
 
+  const handleToggleVoiceInput = () => {
+    setVoiceError(null);
+
+    if (isListening && recognitionRef.current) {
+      try {
+        recognitionRef.current.stop();
+      } catch {
+        // Ignore
+      }
+      setIsListening(false);
+      return;
+    }
+
+    const SpeechRecognitionAPI =
+      typeof window !== 'undefined'
+        ? (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
+        : null;
+
+    if (!SpeechRecognitionAPI) {
+      setVoiceError(
+        'Trình duyệt hiện tại chưa hỗ trợ nhận diện giọng nói. Vui lòng dùng Chrome, Edge hoặc Safari.'
+      );
+      return;
+    }
+
+    try {
+      const recognition = new SpeechRecognitionAPI();
+      recognition.lang = 'vi-VN';
+      recognition.interimResults = true;
+      recognition.maxAlternatives = 3;
+      recognition.continuous = false;
+
+      recognitionRef.current = recognition;
+      setVoiceTranscript(null);
+      setIsListening(true);
+
+      recognition.onresult = (event: any) => {
+        let interimText = '';
+        let finalText = '';
+
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const resultItem = event.results[i];
+          const text = resultItem[0]?.transcript || '';
+          if (resultItem.isFinal) {
+            finalText += text;
+          } else {
+            interimText += text;
+          }
+        }
+
+        if (interimText) {
+          setVoiceTranscript(interimText.trim());
+        }
+
+        if (finalText) {
+          const cleanTranscript = finalText.trim();
+          setVoiceTranscript(cleanTranscript);
+
+          // Try primary transcript first, then alternatives if needed
+          let parsedAmount = parseVietnameseSpokenNumber(cleanTranscript);
+          if (!parsedAmount && event.results[0]?.length > 1) {
+            for (let altIdx = 1; altIdx < event.results[0].length; altIdx++) {
+              const altText = event.results[0][altIdx]?.transcript || '';
+              const altParsed = parseVietnameseSpokenNumber(altText);
+              if (altParsed) {
+                parsedAmount = altParsed;
+                setVoiceTranscript(altText.trim());
+                break;
+              }
+            }
+          }
+
+          if (parsedAmount && parsedAmount > 0) {
+            setIncomeInput(formatInputNumber(parsedAmount));
+            setErrorMessage(null);
+            setVoiceError(null);
+          } else {
+            setVoiceError(
+              `Chưa nhận diện được số tiền từ "${cleanTranscript}". Hãy thử đọc rõ hơn (ví dụ: "15 triệu" hoặc "15 triệu rưỡi").`
+            );
+          }
+        }
+      };
+
+      recognition.onerror = (event: any) => {
+        setIsListening(false);
+        if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+          setVoiceError('Chưa có quyền truy cập Micro. Vui lòng cho phép quyền Micro trên trình duyệt.');
+        } else if (event.error === 'no-speech') {
+          setVoiceError('Không nghe thấy giọng nói. Vui lòng bấm Micro và đọc lại số tiền.');
+        } else if (event.error !== 'aborted') {
+          setVoiceError('Không thể nhận diện giọng nói lúc này. Vui lòng thử lại.');
+        }
+      };
+
+      recognition.onend = () => {
+        setIsListening(false);
+      };
+
+      recognition.start();
+    } catch {
+      setIsListening(false);
+      setVoiceError('Không thể khởi động Micro. Vui lòng kiểm tra thiết bị hoặc quyền trình duyệt.');
+    }
+  };
+
   // Find parents & savings funds for quick breakdown display
   const parentsFund = result?.allocations.find((a) => a.fundId === 'parents' || a.name.includes('bố mẹ'));
   const savingsFund = result?.allocations.find((a) => a.fundId === 'savings' || a.name.includes('Tích lũy'));
@@ -217,39 +339,25 @@ export const AllocateTab: React.FC<AllocateTabProps> = ({
   const isMatch = result ? calculatedSum === result.totalIncome : false;
 
   return (
-    <div className="space-y-4 max-w-6xl mx-auto pb-12">
-      {/* Top Banner / Hero Card */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-4 sm:p-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4 mb-4">
-          <div>
-            <div className="flex items-center gap-2 mb-0.5">
-              <div className="w-7 h-7 rounded-lg bg-[#FFF3EE] text-[#E85627] border border-[#FAD4C5] flex items-center justify-center font-bold">
-                <Calculator className="w-4 h-4" />
-              </div>
-              <h1 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">
-                Phân Bổ Thu Nhập & Chia Quỹ
-              </h1>
-            </div>
-            <p className="text-xs text-slate-500">
-              Trừ tiền nhà cố định, tính toán tỷ lệ 5 quỹ và tổng chuyển khoản nhanh
-            </p>
+    <div className="space-y-4 max-w-6xl mx-auto">
+      {/* Input Card */}
+      <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-3.5 sm:p-6">
+        <div className="flex items-center gap-2 border-b border-slate-100 pb-3 mb-3.5">
+          <div className="w-7 h-7 rounded-lg bg-[#FFF3EE] text-[#E85627] border border-[#FAD4C5] flex items-center justify-center font-bold shrink-0">
+            <Calculator className="w-4 h-4" />
           </div>
-
-          <div className="flex items-center gap-2 self-start sm:self-auto">
-            <span className="text-[11px] bg-[#FFF8EB] text-[#C94218] px-2.5 py-1 rounded-md font-medium flex items-center gap-1.5 border border-[#FDE2B8] font-mono">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#E85627] animate-pulse"></span>
-              Quy tắc 5 Quỹ
-            </span>
-          </div>
+          <h1 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight">
+            Chia Quỹ Thu Nhập
+          </h1>
         </div>
 
         {/* Input Form Section */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 sm:gap-4">
           {/* Main Income Input (7 cols) */}
-          <div className="lg:col-span-7 space-y-3">
+          <div className="lg:col-span-7 space-y-2.5">
             <div>
-              <label htmlFor="income-input" className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
-                Tổng thu nhập trong tháng (VNĐ) <span className="text-[#E85627]">*</span>
+              <label htmlFor="income-input" className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">
+                Tổng thu nhập tháng (VNĐ) <span className="text-[#E85627]">*</span>
               </label>
               <div className="relative">
                 <input
@@ -260,42 +368,93 @@ export const AllocateTab: React.FC<AllocateTabProps> = ({
                   onChange={(e) => {
                     const formatted = formatInputNumber(e.target.value);
                     setIncomeInput(formatted);
+                    setVoiceTranscript(null);
+                    setVoiceError(null);
                   }}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') handleCalculate(true);
                   }}
-                  placeholder="Nhập số tiền thu nhập..."
-                  className="w-full pl-3.5 pr-12 py-2.5 bg-slate-50 border border-slate-300 rounded-lg text-xl sm:text-2xl font-bold text-slate-900 font-mono-num focus:bg-white focus:border-[#E85627] focus:outline-none transition-all shadow-inner placeholder:text-slate-400 placeholder:text-base placeholder:font-normal"
+                  placeholder={isListening ? 'Đang nghe...' : 'Nhập số tiền hoặc bấm Micro'}
+                  className={`w-full pl-3.5 pr-24 py-2.5 bg-slate-50 border rounded-lg text-xl sm:text-2xl font-bold text-slate-900 font-mono-num focus:bg-white focus:outline-none transition-all shadow-inner placeholder:text-slate-400 placeholder:text-sm sm:placeholder:text-base placeholder:font-normal ${
+                    isListening
+                      ? 'border-[#E85627] ring-2 ring-[#E85627]/20 bg-white'
+                      : 'border-slate-300 focus:border-[#E85627]'
+                  }`}
                 />
-                <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400 font-mono">
-                  VNĐ
-                </span>
+                <div className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-2">
+                  <span className="text-xs font-bold text-slate-400 font-mono select-none">
+                    VNĐ
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleToggleVoiceInput}
+                    aria-label={isListening ? 'Dừng nhập bằng giọng nói' : 'Nhập số tiền bằng giọng nói'}
+                    title={isListening ? 'Bấm để dừng nghe' : 'Nhập bằng giọng nói'}
+                    className={`w-9 h-9 rounded-md flex items-center justify-center transition-all cursor-pointer ${
+                      isListening
+                        ? 'bg-[#E85627] text-white shadow-sm animate-pulse'
+                        : 'bg-[#FFF3EE] hover:bg-[#FFE6DB] text-[#E85627] border border-[#FAD4C5]'
+                    }`}
+                  >
+                    {isListening ? (
+                      <MicOff className="w-4 h-4" />
+                    ) : (
+                      <Mic className="w-4 h-4" />
+                    )}
+                  </button>
+                </div>
               </div>
+
+              {/* Voice Listening / Transcript Feedback */}
+              {isListening && (
+                <div className="mt-1.5 text-[11px] font-medium text-[#C94218] bg-[#FFF8EB] border border-[#FDE2B8] rounded-md px-2.5 py-1 flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-[#E85627] animate-ping shrink-0" />
+                  <span>
+                    {voiceTranscript
+                      ? `Đang nghe: "${voiceTranscript}"`
+                      : 'Đang nghe... (VD: "15 triệu")'}
+                  </span>
+                </div>
+              )}
+
+              {!isListening && voiceTranscript && !voiceError && (
+                <div className="mt-1.5 text-[11px] font-medium text-slate-600 bg-slate-100/80 border border-slate-200 rounded-md px-2.5 py-1 flex items-center gap-1.5">
+                  <Mic className="w-3.5 h-3.5 shrink-0 text-[#E85627]" />
+                  <span className="truncate">
+                    Đã nghe: <strong className="text-slate-800">{voiceTranscript}</strong>
+                  </span>
+                </div>
+              )}
+
+              {voiceError && (
+                <div className="mt-1.5 text-[11px] font-medium text-rose-700 bg-rose-50 border border-rose-200 rounded-md px-2.5 py-1 flex items-center gap-1.5">
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0 text-rose-500" />
+                  <span>{voiceError}</span>
+                </div>
+              )}
 
               {/* Number to words preview */}
               {rawIncome > 0 && (
-                <div className="mt-1.5 text-[11px] font-medium text-[#B83D16] bg-[#FFF3EE] border border-[#FAD4C5] rounded-md px-2.5 py-1 flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5 shrink-0 text-[#E85627]" />
-                  <span>Bằng chữ: <strong className="font-semibold">{numberToVietnameseWords(rawIncome)}</strong></span>
+                <div className="mt-1.5 text-[11px] font-medium text-[#B83D16] bg-[#FFF3EE] border border-[#FAD4C5] rounded-md px-2.5 py-1">
+                  Bằng chữ: <strong className="font-semibold">{numberToVietnameseWords(rawIncome)}</strong>
                 </div>
               )}
             </div>
           </div>
 
           {/* House Rent Settings Quick Card (5 cols) */}
-          <div className="lg:col-span-5 bg-slate-50 rounded-lg p-3.5 border border-slate-200 flex flex-col justify-between">
+          <div className="lg:col-span-5 bg-slate-50 rounded-lg p-3 border border-slate-200 flex flex-col justify-between">
             <div>
-              <div className="flex items-center justify-between mb-1.5">
+              <div className="flex items-center justify-between mb-1">
                 <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-600">
-                  <ReceiptText className="w-3.5 h-3.5 text-slate-600" />
-                  Tiền nhà tháng này
+                  <ReceiptText className="w-3.5 h-3.5 text-slate-500" />
+                  Tiền nhà
                 </div>
                 {!isEditingRent ? (
                   <button
                     type="button"
                     onClick={() => setIsEditingRent(true)}
                     className="text-xs text-[#E85627] hover:text-[#D1481C] font-semibold flex items-center gap-1 cursor-pointer"
-                    title="Chỉnh sửa số tiền nhà cho tháng này"
                   >
                     <Edit3 className="w-3 h-3" />
                     Sửa
@@ -305,7 +464,6 @@ export const AllocateTab: React.FC<AllocateTabProps> = ({
                     type="button"
                     onClick={handleSaveRentToSettings}
                     className="text-xs bg-[#E85627] text-white px-2 py-0.5 rounded hover:bg-[#D1481C] font-medium flex items-center gap-1 shadow-xs cursor-pointer"
-                    title="Lưu làm tiền nhà mặc định"
                   >
                     <Save className="w-3 h-3" />
                     Lưu mặc định
@@ -314,36 +472,26 @@ export const AllocateTab: React.FC<AllocateTabProps> = ({
               </div>
 
               {isEditingRent ? (
-                <div className="space-y-1.5">
-                  <div className="relative">
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      value={houseRentInput}
-                      onChange={(e) => setHouseRentInput(formatInputNumber(e.target.value))}
-                      className="w-full pl-3 pr-8 py-1.5 text-sm font-bold text-slate-900 bg-white border border-[#E85627] rounded-md focus:outline-none focus:ring-1 focus:ring-[#E85627] font-mono-num"
-                    />
-                    <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs font-semibold text-slate-400">
-                      ₫
-                    </span>
-                  </div>
-                  <p className="text-[10px] text-slate-500 leading-tight">
-                    * Điều chỉnh cho tháng này hoặc nhấn "Lưu mặc định".
-                  </p>
+                <div className="relative">
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={houseRentInput}
+                    onChange={(e) => setHouseRentInput(formatInputNumber(e.target.value))}
+                    className="w-full pl-3 pr-8 py-1.5 text-sm font-bold text-slate-900 bg-white border border-[#E85627] rounded-md focus:outline-none focus:ring-1 focus:ring-[#E85627] font-mono-num"
+                  />
+                  <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs font-semibold text-slate-400">
+                    ₫
+                  </span>
                 </div>
               ) : (
-                <div className="flex items-baseline justify-between py-0.5">
-                  <span className="text-lg font-bold text-slate-900 font-mono-num">
-                    {formatCurrencyVND(rawHouseRent)}
-                  </span>
-                  <span className="text-[11px] bg-slate-200 text-slate-700 px-1.5 py-0.2 rounded font-medium">
-                    Cố định
-                  </span>
+                <div className="text-lg font-bold text-slate-900 font-mono-num">
+                  {formatCurrencyVND(rawHouseRent)}
                 </div>
               )}
 
               <div className="mt-2 pt-2 border-t border-slate-200 flex items-center justify-between text-xs">
-                <span className="text-slate-500">Phần còn lại chia quỹ:</span>
+                <span className="text-slate-500">Còn lại chia quỹ:</span>
                 <span className="font-bold text-[#E85627] font-mono-num">
                   {rawIncome > rawHouseRent
                     ? formatCurrencyVND(rawIncome - rawHouseRent)
@@ -353,12 +501,12 @@ export const AllocateTab: React.FC<AllocateTabProps> = ({
             </div>
 
             {/* Note input */}
-            <div className="mt-2.5 pt-2 border-t border-slate-200/60">
+            <div className="mt-2 pt-2 border-t border-slate-200/60">
               <input
                 type="text"
                 value={customNote}
                 onChange={(e) => setCustomNote(e.target.value)}
-                placeholder="Ghi chú tháng này (tùy chọn)..."
+                placeholder="Ghi chú (tùy chọn)..."
                 className="w-full text-xs px-2.5 py-1.5 bg-white border border-slate-200 rounded-md focus:outline-none focus:border-[#E85627] placeholder:text-slate-400"
               />
             </div>
@@ -396,6 +544,8 @@ export const AllocateTab: React.FC<AllocateTabProps> = ({
               setCustomNote('');
               setResult(null);
               setErrorMessage(null);
+              setVoiceTranscript(null);
+              setVoiceError(null);
             }}
             className="w-full sm:w-auto px-3.5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-lg font-medium text-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer"
           >
@@ -413,160 +563,113 @@ export const AllocateTab: React.FC<AllocateTabProps> = ({
           transition={{ duration: 0.2 }}
           className="space-y-4"
         >
-          {/* ========================================================= */}
-          {/* 3. HAI KHOẢN TÁCH RIÊNG: HỖ TRỢ BỐ MẸ & TÍCH LŨY DÀI HẠN */}
-          {/* ========================================================= */}
+          {/* 2 KHOẢN TÁCH RIÊNG: HỖ TRỢ BỐ MẸ & TÍCH LŨY DÀI HẠN */}
           <div className="space-y-2.5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
-              <div className="flex items-center gap-2">
-                <span className="w-2.5 h-2.5 rounded-full bg-[#E85627] shrink-0"></span>
-                <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-slate-800">
-                  Tách Riêng 2 Khoản: Hỗ Trợ Bố Mẹ (15%) & Tích Lũy Dài Hạn (15%)
-                </h3>
-              </div>
-              <span className="text-[11px] text-slate-500 font-medium">
-                Mỗi khoản có số tiền & nút sao chép độc lập, không gộp chung
-              </span>
-            </div>
+            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+              2 Khoản Tách Riêng (15% / Khoản)
+            </h3>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {/* THẺ 1: HỖ TRỢ BỐ MẸ */}
-              <div className="bg-slate-900 border border-[#E85627]/30 rounded-xl p-4 sm:p-5 text-white shadow-sm relative overflow-hidden flex flex-col justify-between">
-                <div>
-                  <div className="flex items-center justify-between gap-2 border-b border-slate-800/80 pb-3 mb-3.5">
-                    <div className="flex items-center gap-2.5">
-                      <div className="w-8 h-8 rounded-lg bg-[#E85627]/20 border border-[#E85627]/40 text-[#FF8A65] flex items-center justify-center font-bold shrink-0">
-                        <HeartHandshake className="w-4 h-4" />
-                      </div>
-                      <div>
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-[10px] uppercase font-mono tracking-wider font-semibold text-[#FF8A65]">
-                            Khoản Phụng Dưỡng (15%)
-                          </span>
-                          <span className="text-[9px] bg-[#E85627]/20 text-[#FFB39B] border border-[#E85627]/30 px-1.5 py-0.2 rounded font-bold">
-                            {parentsFund?.storageLocation || 'MoMo (Bố mẹ)'}
-                          </span>
-                        </div>
-                        <h2 className="text-base font-bold tracking-tight text-white">
-                          Hỗ Trợ Bố Mẹ
-                        </h2>
+              <div className="bg-slate-900 border border-[#E85627]/30 rounded-xl p-3.5 sm:p-4 text-white shadow-sm flex flex-col justify-between gap-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="w-7 h-7 rounded-lg bg-[#E85627]/20 border border-[#E85627]/40 text-[#FF8A65] flex items-center justify-center shrink-0">
+                      <HeartHandshake className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <h2 className="text-sm font-bold tracking-tight text-white truncate">
+                        Hỗ Trợ Bố Mẹ
+                      </h2>
+                      <div className="text-[11px] text-slate-400 truncate">
+                        15% · {parentsFund?.storageLocation || 'MoMo (Bố mẹ)'}
                       </div>
                     </div>
-
-                    <button
-                      type="button"
-                      onClick={() => handleCopy((parentsFund?.amount || 0).toString(), 'copy-parents')}
-                      className="bg-[#E85627] hover:bg-[#D1481C] text-white active:scale-95 px-3 py-1.5 rounded-lg text-xs font-bold shadow-xs flex items-center gap-1.5 transition-all cursor-pointer shrink-0"
-                    >
-                      {copiedKey === 'copy-parents' ? (
-                        <>
-                          <Check className="w-3.5 h-3.5 text-white" />
-                          <span>Đã sao chép!</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="w-3.5 h-3.5" />
-                          <span>Sao chép tiền Bố Mẹ</span>
-                        </>
-                      )}
-                    </button>
                   </div>
 
-                  <div className="space-y-1">
-                    <div className="text-[11px] text-slate-400 font-medium">
-                      Số tiền chuyển biếu bố mẹ tháng này:
-                    </div>
-                    <div className="text-2xl sm:text-3xl font-extrabold font-mono-num tracking-tight text-[#FF8A65]">
-                      {formatCurrencyVND(parentsFund?.amount || 0)}
-                    </div>
-                    <div className="text-xs text-slate-300 font-medium pt-0.5">
-                      Bằng chữ: <span className="font-semibold text-slate-100">{numberToVietnameseWords(parentsFund?.amount || 0)}</span>
-                    </div>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleCopy((parentsFund?.amount || 0).toString(), 'copy-parents')}
+                    className="bg-[#E85627] hover:bg-[#D1481C] text-white active:scale-95 px-3 py-1.5 rounded-lg text-xs font-bold shadow-xs flex items-center gap-1.5 transition-all cursor-pointer shrink-0"
+                  >
+                    {copiedKey === 'copy-parents' ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-white" />
+                        <span>Đã chép</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>Sao chép</span>
+                      </>
+                    )}
+                  </button>
                 </div>
 
-                <div className="mt-3.5 pt-3 border-t border-slate-800/80 flex items-center justify-between text-[11px] text-slate-400">
-                  <span>Chuyển riêng vào Ví MoMo hoặc STK của bố mẹ</span>
-                  <span className="text-[#FF8A65] font-mono font-medium">15% thu nhập ròng</span>
+                <div>
+                  <div className="text-2xl sm:text-3xl font-extrabold font-mono-num tracking-tight text-[#FF8A65]">
+                    {formatCurrencyVND(parentsFund?.amount || 0)}
+                  </div>
+                  <div className="text-[11px] text-slate-300 truncate mt-0.5">
+                    {numberToVietnameseWords(parentsFund?.amount || 0)}
+                  </div>
                 </div>
               </div>
 
               {/* THẺ 2: TÍCH LŨY DÀI HẠN & DỰ PHÒNG */}
-              <div className="bg-slate-900 border border-[#F79A2E]/30 rounded-xl p-4 sm:p-5 text-white shadow-sm relative overflow-hidden flex flex-col justify-between">
-                <div>
-                  <div className="flex items-center justify-between gap-2 border-b border-slate-800/80 pb-3 mb-3.5">
-                    <div className="flex items-center gap-2.5">
-                      <div className="w-8 h-8 rounded-lg bg-[#F79A2E]/20 border border-[#F79A2E]/40 text-[#F79A2E] flex items-center justify-center font-bold shrink-0">
-                        <PiggyBank className="w-4 h-4" />
-                      </div>
-                      <div>
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-[10px] uppercase font-mono tracking-wider font-semibold text-[#F79A2E]">
-                            Quỹ Tiết Kiệm (15%)
-                          </span>
-                          <span className="text-[9px] bg-[#F79A2E]/20 text-[#FFD08A] border border-[#F79A2E]/30 px-1.5 py-0.2 rounded font-bold">
-                            {savingsFund?.storageLocation || 'MoMo (Tích lũy)'}
-                          </span>
-                        </div>
-                        <h2 className="text-base font-bold tracking-tight text-white">
-                          Tích Lũy Dài Hạn / Dự Phòng
-                        </h2>
+              <div className="bg-slate-900 border border-[#F79A2E]/30 rounded-xl p-3.5 sm:p-4 text-white shadow-sm flex flex-col justify-between gap-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="w-7 h-7 rounded-lg bg-[#F79A2E]/20 border border-[#F79A2E]/40 text-[#F79A2E] flex items-center justify-center shrink-0">
+                      <PiggyBank className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <h2 className="text-sm font-bold tracking-tight text-white truncate">
+                        Tích Lũy Dài Hạn
+                      </h2>
+                      <div className="text-[11px] text-slate-400 truncate">
+                        15% · {savingsFund?.storageLocation || 'MoMo (Tích lũy)'}
                       </div>
                     </div>
-
-                    <button
-                      type="button"
-                      onClick={() => handleCopy((savingsFund?.amount || 0).toString(), 'copy-savings')}
-                      className="bg-[#F79A2E] hover:bg-[#E5881D] text-slate-950 active:scale-95 px-3 py-1.5 rounded-lg text-xs font-bold shadow-xs flex items-center gap-1.5 transition-all cursor-pointer shrink-0"
-                    >
-                      {copiedKey === 'copy-savings' ? (
-                        <>
-                          <Check className="w-3.5 h-3.5 text-slate-950" />
-                          <span>Đã sao chép!</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="w-3.5 h-3.5" />
-                          <span>Sao chép tiền Tích Lũy</span>
-                        </>
-                      )}
-                    </button>
                   </div>
 
-                  <div className="space-y-1">
-                    <div className="text-[11px] text-slate-400 font-medium">
-                      Số tiền trích gửi tiết kiệm / tích lũy sinh lời:
-                    </div>
-                    <div className="text-2xl sm:text-3xl font-extrabold font-mono-num tracking-tight text-[#F79A2E]">
-                      {formatCurrencyVND(savingsFund?.amount || 0)}
-                    </div>
-                    <div className="text-xs text-slate-300 font-medium pt-0.5">
-                      Bằng chữ: <span className="font-semibold text-slate-100">{numberToVietnameseWords(savingsFund?.amount || 0)}</span>
-                    </div>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleCopy((savingsFund?.amount || 0).toString(), 'copy-savings')}
+                    className="bg-[#F79A2E] hover:bg-[#E5881D] text-slate-950 active:scale-95 px-3 py-1.5 rounded-lg text-xs font-bold shadow-xs flex items-center gap-1.5 transition-all cursor-pointer shrink-0"
+                  >
+                    {copiedKey === 'copy-savings' ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-slate-950" />
+                        <span>Đã chép</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>Sao chép</span>
+                      </>
+                    )}
+                  </button>
                 </div>
 
-                <div className="mt-3.5 pt-3 border-t border-slate-800/80 flex items-center justify-between text-[11px] text-slate-400">
-                  <span>Trích riêng gửi Túi Thần Tài / Tiết kiệm sinh lời</span>
-                  <span className="text-[#F79A2E] font-mono font-medium">15% thu nhập ròng</span>
+                <div>
+                  <div className="text-2xl sm:text-3xl font-extrabold font-mono-num tracking-tight text-[#F79A2E]">
+                    {formatCurrencyVND(savingsFund?.amount || 0)}
+                  </div>
+                  <div className="text-[11px] text-slate-300 truncate mt-0.5">
+                    {numberToVietnameseWords(savingsFund?.amount || 0)}
+                  </div>
                 </div>
               </div>
             </div>
           </div>
 
-          {/* ========================================================= */}
-          {/* 3.5 TỔNG HỢP THEO NƠI LƯU TRỮ (SHB, MOMO, BIDV, ZALOPAY) */}
-          {/* ========================================================= */}
+          {/* TỔNG HỢP THEO NƠI LƯU TRỮ */}
           <div className="space-y-2.5">
-            <div className="flex items-center justify-between">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
-                <Building2 className="w-3.5 h-3.5 text-[#E85627]" />
-                Tổng Tiền Theo Nơi Lưu Trữ (Ngân Hàng / Ví Cần Chuyển)
-              </h3>
-              <span className="text-[11px] text-slate-500 font-medium hidden sm:inline">
-                Chạm nút chép để dán vào App ngân hàng
-              </span>
-            </div>
+            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
+              <Building2 className="w-3.5 h-3.5 text-[#E85627]" />
+              Theo Nơi Lưu Trữ
+            </h3>
 
             {(() => {
               // Group amounts by storage location
@@ -596,27 +699,22 @@ export const AllocateTab: React.FC<AllocateTabProps> = ({
               });
 
               return (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3">
+                <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-2.5 sm:gap-3">
                   {/* SHB Card */}
                   {storageMap['SHB'] && (
-                    <div className="bg-amber-50/60 border border-amber-200/80 rounded-xl p-3.5 flex flex-col justify-between space-y-2.5 shadow-2xs hover:shadow-xs transition-shadow">
+                    <div className="bg-amber-50/60 border border-amber-200/80 rounded-xl p-3 flex flex-col justify-between space-y-2 shadow-2xs">
                       <div>
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center gap-1.5 font-bold text-amber-900 text-xs">
-                            <Landmark className="w-4 h-4 text-amber-700" />
-                            <span>Ngân hàng SHB</span>
-                          </div>
-                          <span className="text-[10px] font-bold bg-amber-100 text-amber-800 px-1.5 py-0.2 rounded border border-amber-300">
-                            SHB
-                          </span>
+                        <div className="flex items-center gap-1.5 font-bold text-amber-900 text-xs">
+                          <Landmark className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                          <span className="truncate">SHB</span>
                         </div>
-                        <div className="mt-1.5">
-                          <div className="text-lg font-extrabold font-mono-num text-amber-900">
+                        <div className="mt-1">
+                          <div className="text-base sm:text-lg font-extrabold font-mono-num text-amber-900">
                             {formatCurrencyVND(storageMap['SHB'].total)}
                           </div>
-                          <div className="text-[11px] text-amber-700/90 mt-0.5 space-y-0.5">
+                          <div className="text-[10px] text-amber-700/90 mt-0.5 space-y-0.5">
                             {storageMap['SHB'].items.map((item, idx) => (
-                              <div key={idx} className="truncate">• {item}</div>
+                              <div key={idx} className="truncate">{item}</div>
                             ))}
                           </div>
                         </div>
@@ -624,17 +722,17 @@ export const AllocateTab: React.FC<AllocateTabProps> = ({
                       <button
                         type="button"
                         onClick={() => handleCopy(storageMap['SHB'].total.toString(), 'storage-shb')}
-                        className="w-full py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition-all cursor-pointer shadow-2xs"
+                        className="w-full py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 transition-all cursor-pointer"
                       >
                         {copiedKey === 'storage-shb' ? (
                           <>
-                            <Check className="w-3.5 h-3.5" />
-                            <span>Đã chép số tiền SHB</span>
+                            <Check className="w-3 h-3" />
+                            <span>Đã chép</span>
                           </>
                         ) : (
                           <>
-                            <Copy className="w-3.5 h-3.5" />
-                            <span>Sao chép tiền SHB</span>
+                            <Copy className="w-3 h-3" />
+                            <span>Sao chép</span>
                           </>
                         )}
                       </button>
@@ -643,24 +741,19 @@ export const AllocateTab: React.FC<AllocateTabProps> = ({
 
                   {/* MoMo (Bố mẹ) Card */}
                   {storageMap['MoMo (Bố mẹ)'] && (
-                    <div className="bg-rose-50/70 border border-rose-200/80 rounded-xl p-3.5 flex flex-col justify-between space-y-2.5 shadow-2xs hover:shadow-xs transition-shadow">
+                    <div className="bg-rose-50/70 border border-rose-200/80 rounded-xl p-3 flex flex-col justify-between space-y-2 shadow-2xs">
                       <div>
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center gap-1.5 font-bold text-rose-900 text-xs">
-                            <HeartHandshake className="w-4 h-4 text-rose-600" />
-                            <span>Ví MoMo (Bố mẹ)</span>
-                          </div>
-                          <span className="text-[10px] font-bold bg-rose-100 text-rose-800 px-1.5 py-0.2 rounded border border-rose-300">
-                            15%
-                          </span>
+                        <div className="flex items-center gap-1.5 font-bold text-rose-900 text-xs">
+                          <HeartHandshake className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                          <span className="truncate">MoMo (Bố mẹ)</span>
                         </div>
-                        <div className="mt-1.5">
-                          <div className="text-lg font-extrabold font-mono-num text-rose-900">
+                        <div className="mt-1">
+                          <div className="text-base sm:text-lg font-extrabold font-mono-num text-rose-900">
                             {formatCurrencyVND(storageMap['MoMo (Bố mẹ)'].total)}
                           </div>
-                          <div className="text-[11px] text-rose-700/90 mt-0.5 space-y-0.5">
+                          <div className="text-[10px] text-rose-700/90 mt-0.5 space-y-0.5">
                             {storageMap['MoMo (Bố mẹ)'].items.map((item, idx) => (
-                              <div key={idx} className="truncate">• {item}</div>
+                              <div key={idx} className="truncate">{item}</div>
                             ))}
                           </div>
                         </div>
@@ -668,17 +761,17 @@ export const AllocateTab: React.FC<AllocateTabProps> = ({
                       <button
                         type="button"
                         onClick={() => handleCopy(storageMap['MoMo (Bố mẹ)'].total.toString(), 'storage-momo-parents')}
-                        className="w-full py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition-all cursor-pointer shadow-2xs"
+                        className="w-full py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 transition-all cursor-pointer"
                       >
                         {copiedKey === 'storage-momo-parents' ? (
                           <>
-                            <Check className="w-3.5 h-3.5" />
-                            <span>Đã chép tiền Bố mẹ</span>
+                            <Check className="w-3 h-3" />
+                            <span>Đã chép</span>
                           </>
                         ) : (
                           <>
-                            <Copy className="w-3.5 h-3.5" />
-                            <span>Sao chép tiền Bố mẹ</span>
+                            <Copy className="w-3 h-3" />
+                            <span>Sao chép</span>
                           </>
                         )}
                       </button>
@@ -687,24 +780,19 @@ export const AllocateTab: React.FC<AllocateTabProps> = ({
 
                   {/* MoMo (Tích lũy) Card */}
                   {storageMap['MoMo (Tích lũy)'] && (
-                    <div className="bg-indigo-50/70 border border-indigo-200/80 rounded-xl p-3.5 flex flex-col justify-between space-y-2.5 shadow-2xs hover:shadow-xs transition-shadow">
+                    <div className="bg-indigo-50/70 border border-indigo-200/80 rounded-xl p-3 flex flex-col justify-between space-y-2 shadow-2xs">
                       <div>
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center gap-1.5 font-bold text-indigo-900 text-xs">
-                            <PiggyBank className="w-4 h-4 text-indigo-600" />
-                            <span>Ví MoMo (Tích lũy)</span>
-                          </div>
-                          <span className="text-[10px] font-bold bg-indigo-100 text-indigo-800 px-1.5 py-0.2 rounded border border-indigo-300">
-                            15%
-                          </span>
+                        <div className="flex items-center gap-1.5 font-bold text-indigo-900 text-xs">
+                          <PiggyBank className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                          <span className="truncate">MoMo (Tích lũy)</span>
                         </div>
-                        <div className="mt-1.5">
-                          <div className="text-lg font-extrabold font-mono-num text-indigo-900">
+                        <div className="mt-1">
+                          <div className="text-base sm:text-lg font-extrabold font-mono-num text-indigo-900">
                             {formatCurrencyVND(storageMap['MoMo (Tích lũy)'].total)}
                           </div>
-                          <div className="text-[11px] text-indigo-700/90 mt-0.5 space-y-0.5">
+                          <div className="text-[10px] text-indigo-700/90 mt-0.5 space-y-0.5">
                             {storageMap['MoMo (Tích lũy)'].items.map((item, idx) => (
-                              <div key={idx} className="truncate">• {item}</div>
+                              <div key={idx} className="truncate">{item}</div>
                             ))}
                           </div>
                         </div>
@@ -712,17 +800,17 @@ export const AllocateTab: React.FC<AllocateTabProps> = ({
                       <button
                         type="button"
                         onClick={() => handleCopy(storageMap['MoMo (Tích lũy)'].total.toString(), 'storage-momo-savings')}
-                        className="w-full py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition-all cursor-pointer shadow-2xs"
+                        className="w-full py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 transition-all cursor-pointer"
                       >
                         {copiedKey === 'storage-momo-savings' ? (
                           <>
-                            <Check className="w-3.5 h-3.5" />
-                            <span>Đã chép tiền Tích lũy</span>
+                            <Check className="w-3 h-3" />
+                            <span>Đã chép</span>
                           </>
                         ) : (
                           <>
-                            <Copy className="w-3.5 h-3.5" />
-                            <span>Sao chép tiền Tích lũy</span>
+                            <Copy className="w-3 h-3" />
+                            <span>Sao chép</span>
                           </>
                         )}
                       </button>
@@ -731,24 +819,19 @@ export const AllocateTab: React.FC<AllocateTabProps> = ({
 
                   {/* Generic MoMo Card if any */}
                   {storageMap['MoMo'] && (
-                    <div className="bg-pink-50/60 border border-pink-200/80 rounded-xl p-3.5 flex flex-col justify-between space-y-2.5 shadow-2xs hover:shadow-xs transition-shadow">
+                    <div className="bg-pink-50/60 border border-pink-200/80 rounded-xl p-3 flex flex-col justify-between space-y-2 shadow-2xs">
                       <div>
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center gap-1.5 font-bold text-pink-900 text-xs">
-                            <Smartphone className="w-4 h-4 text-pink-700" />
-                            <span>Ví MoMo</span>
-                          </div>
-                          <span className="text-[10px] font-bold bg-pink-100 text-pink-800 px-1.5 py-0.2 rounded border border-pink-300">
-                            MoMo
-                          </span>
+                        <div className="flex items-center gap-1.5 font-bold text-pink-900 text-xs">
+                          <Smartphone className="w-3.5 h-3.5 text-pink-700 shrink-0" />
+                          <span className="truncate">MoMo</span>
                         </div>
-                        <div className="mt-1.5">
-                          <div className="text-lg font-extrabold font-mono-num text-pink-900">
+                        <div className="mt-1">
+                          <div className="text-base sm:text-lg font-extrabold font-mono-num text-pink-900">
                             {formatCurrencyVND(storageMap['MoMo'].total)}
                           </div>
-                          <div className="text-[11px] text-pink-700/90 mt-0.5 space-y-0.5">
+                          <div className="text-[10px] text-pink-700/90 mt-0.5 space-y-0.5">
                             {storageMap['MoMo'].items.map((item, idx) => (
-                              <div key={idx} className="truncate">• {item}</div>
+                              <div key={idx} className="truncate">{item}</div>
                             ))}
                           </div>
                         </div>
@@ -756,17 +839,17 @@ export const AllocateTab: React.FC<AllocateTabProps> = ({
                       <button
                         type="button"
                         onClick={() => handleCopy(storageMap['MoMo'].total.toString(), 'storage-momo')}
-                        className="w-full py-1.5 bg-pink-600 hover:bg-pink-700 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition-all cursor-pointer shadow-2xs"
+                        className="w-full py-1.5 bg-pink-600 hover:bg-pink-700 text-white rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 transition-all cursor-pointer"
                       >
                         {copiedKey === 'storage-momo' ? (
                           <>
-                            <Check className="w-3.5 h-3.5" />
-                            <span>Đã chép số tiền MoMo</span>
+                            <Check className="w-3 h-3" />
+                            <span>Đã chép</span>
                           </>
                         ) : (
                           <>
-                            <Copy className="w-3.5 h-3.5" />
-                            <span>Sao chép tiền MoMo</span>
+                            <Copy className="w-3 h-3" />
+                            <span>Sao chép</span>
                           </>
                         )}
                       </button>
@@ -775,24 +858,19 @@ export const AllocateTab: React.FC<AllocateTabProps> = ({
 
                   {/* BIDV Card */}
                   {storageMap['BIDV'] && (
-                    <div className="bg-emerald-50/60 border border-emerald-200/80 rounded-xl p-3.5 flex flex-col justify-between space-y-2.5 shadow-2xs hover:shadow-xs transition-shadow">
+                    <div className="bg-emerald-50/60 border border-emerald-200/80 rounded-xl p-3 flex flex-col justify-between space-y-2 shadow-2xs">
                       <div>
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center gap-1.5 font-bold text-emerald-900 text-xs">
-                            <CreditCard className="w-4 h-4 text-emerald-700" />
-                            <span>Ngân hàng BIDV</span>
-                          </div>
-                          <span className="text-[10px] font-bold bg-emerald-100 text-emerald-800 px-1.5 py-0.2 rounded border border-emerald-300">
-                            BIDV
-                          </span>
+                        <div className="flex items-center gap-1.5 font-bold text-emerald-900 text-xs">
+                          <CreditCard className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                          <span className="truncate">BIDV</span>
                         </div>
-                        <div className="mt-1.5">
-                          <div className="text-lg font-extrabold font-mono-num text-emerald-900">
+                        <div className="mt-1">
+                          <div className="text-base sm:text-lg font-extrabold font-mono-num text-emerald-900">
                             {formatCurrencyVND(storageMap['BIDV'].total)}
                           </div>
-                          <div className="text-[11px] text-emerald-700/90 mt-0.5 space-y-0.5">
+                          <div className="text-[10px] text-emerald-700/90 mt-0.5 space-y-0.5">
                             {storageMap['BIDV'].items.map((item, idx) => (
-                              <div key={idx} className="truncate">• {item}</div>
+                              <div key={idx} className="truncate">{item}</div>
                             ))}
                           </div>
                         </div>
@@ -800,17 +878,17 @@ export const AllocateTab: React.FC<AllocateTabProps> = ({
                       <button
                         type="button"
                         onClick={() => handleCopy(storageMap['BIDV'].total.toString(), 'storage-bidv')}
-                        className="w-full py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition-all cursor-pointer shadow-2xs"
+                        className="w-full py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 transition-all cursor-pointer"
                       >
                         {copiedKey === 'storage-bidv' ? (
                           <>
-                            <Check className="w-3.5 h-3.5" />
-                            <span>Đã chép số tiền BIDV</span>
+                            <Check className="w-3 h-3" />
+                            <span>Đã chép</span>
                           </>
                         ) : (
                           <>
-                            <Copy className="w-3.5 h-3.5" />
-                            <span>Sao chép tiền BIDV</span>
+                            <Copy className="w-3 h-3" />
+                            <span>Sao chép</span>
                           </>
                         )}
                       </button>
@@ -823,24 +901,19 @@ export const AllocateTab: React.FC<AllocateTabProps> = ({
                       const zaloKey = storageMap['Zalo Pay'] ? 'Zalo Pay' : 'ZaloPay';
                       const zaloData = storageMap[zaloKey];
                       return (
-                        <div className="bg-sky-50/60 border border-sky-200/80 rounded-xl p-3.5 flex flex-col justify-between space-y-2.5 shadow-2xs hover:shadow-xs transition-shadow">
+                        <div className="bg-sky-50/60 border border-sky-200/80 rounded-xl p-3 flex flex-col justify-between space-y-2 shadow-2xs">
                           <div>
-                            <div className="flex items-center justify-between">
-                              <div className="flex items-center gap-1.5 font-bold text-sky-900 text-xs">
-                                <Zap className="w-4 h-4 text-sky-700" />
-                                <span>Ví ZaloPay</span>
-                              </div>
-                              <span className="text-[10px] font-bold bg-sky-100 text-sky-800 px-1.5 py-0.2 rounded border border-sky-300">
-                                ZaloPay
-                              </span>
+                            <div className="flex items-center gap-1.5 font-bold text-sky-900 text-xs">
+                              <Zap className="w-3.5 h-3.5 text-sky-700 shrink-0" />
+                              <span className="truncate">ZaloPay</span>
                             </div>
-                            <div className="mt-1.5">
-                              <div className="text-lg font-extrabold font-mono-num text-sky-900">
+                            <div className="mt-1">
+                              <div className="text-base sm:text-lg font-extrabold font-mono-num text-sky-900">
                                 {formatCurrencyVND(zaloData.total)}
                               </div>
-                              <div className="text-[11px] text-sky-700/90 mt-0.5 space-y-0.5">
+                              <div className="text-[10px] text-sky-700/90 mt-0.5 space-y-0.5">
                                 {zaloData.items.map((item, idx) => (
-                                  <div key={idx} className="truncate">• {item}</div>
+                                  <div key={idx} className="truncate">{item}</div>
                                 ))}
                               </div>
                             </div>
@@ -848,17 +921,17 @@ export const AllocateTab: React.FC<AllocateTabProps> = ({
                           <button
                             type="button"
                             onClick={() => handleCopy(zaloData.total.toString(), 'storage-zalopay')}
-                            className="w-full py-1.5 bg-sky-600 hover:bg-sky-700 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition-all cursor-pointer shadow-2xs"
+                            className="w-full py-1.5 bg-sky-600 hover:bg-sky-700 text-white rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 transition-all cursor-pointer"
                           >
                             {copiedKey === 'storage-zalopay' ? (
                               <>
-                                <Check className="w-3.5 h-3.5" />
-                                <span>Đã chép số tiền ZaloPay</span>
+                                <Check className="w-3 h-3" />
+                                <span>Đã chép</span>
                               </>
                             ) : (
                               <>
-                                <Copy className="w-3.5 h-3.5" />
-                                <span>Sao chép tiền ZaloPay</span>
+                                <Copy className="w-3 h-3" />
+                                <span>Sao chép</span>
                               </>
                             )}
                           </button>
@@ -873,25 +946,20 @@ export const AllocateTab: React.FC<AllocateTabProps> = ({
                     .map(([key, data]) => (
                       <div
                         key={key}
-                        className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 flex flex-col justify-between space-y-2.5 shadow-2xs hover:shadow-xs transition-shadow"
+                        className="bg-slate-50 border border-slate-200 rounded-xl p-3 flex flex-col justify-between space-y-2 shadow-2xs"
                       >
                         <div>
-                          <div className="flex items-center justify-between">
-                            <div className="flex items-center gap-1.5 font-bold text-slate-900 text-xs">
-                              <Building2 className="w-4 h-4 text-slate-600" />
-                              <span>{key}</span>
-                            </div>
-                            <span className="text-[10px] font-bold bg-slate-200 text-slate-800 px-1.5 py-0.2 rounded">
-                              {key}
-                            </span>
+                          <div className="flex items-center gap-1.5 font-bold text-slate-900 text-xs">
+                            <Building2 className="w-3.5 h-3.5 text-slate-600 shrink-0" />
+                            <span className="truncate">{key}</span>
                           </div>
-                          <div className="mt-1.5">
-                            <div className="text-lg font-extrabold font-mono-num text-slate-900">
+                          <div className="mt-1">
+                            <div className="text-base sm:text-lg font-extrabold font-mono-num text-slate-900">
                               {formatCurrencyVND(data.total)}
                             </div>
-                            <div className="text-[11px] text-slate-600 mt-0.5 space-y-0.5">
+                            <div className="text-[10px] text-slate-600 mt-0.5 space-y-0.5">
                               {data.items.map((item, idx) => (
-                                <div key={idx} className="truncate">• {item}</div>
+                                <div key={idx} className="truncate">{item}</div>
                               ))}
                             </div>
                           </div>
@@ -899,17 +967,17 @@ export const AllocateTab: React.FC<AllocateTabProps> = ({
                         <button
                           type="button"
                           onClick={() => handleCopy(data.total.toString(), `storage-${key}`)}
-                          className="w-full py-1.5 bg-slate-700 hover:bg-slate-800 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition-all cursor-pointer shadow-2xs"
+                          className="w-full py-1.5 bg-slate-700 hover:bg-slate-800 text-white rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 transition-all cursor-pointer"
                         >
                           {copiedKey === `storage-${key}` ? (
                             <>
-                              <Check className="w-3.5 h-3.5" />
-                              <span>Đã sao chép</span>
+                              <Check className="w-3 h-3" />
+                              <span>Đã chép</span>
                             </>
                           ) : (
                             <>
-                              <Copy className="w-3.5 h-3.5" />
-                              <span>Sao chép {key}</span>
+                              <Copy className="w-3 h-3" />
+                              <span>Sao chép</span>
                             </>
                           )}
                         </button>
@@ -920,43 +988,35 @@ export const AllocateTab: React.FC<AllocateTabProps> = ({
             })()}
           </div>
 
-          {/* ========================================================= */}
-          {/* 4. BẢNG HIỂN THỊ KẾT QUẢ PHÂN BỔ CHI TIẾT */}
-          {/* ========================================================= */}
+          {/* BẢNG HIỂN THỊ KẾT QUẢ PHÂN BỔ CHI TIẾT */}
           <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-            <div className="p-3.5 sm:p-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 bg-slate-50/50">
-              <div>
-                <h3 className="text-sm sm:text-base font-bold text-slate-900 flex items-center gap-2">
-                  <ReceiptText className="w-4 h-4 text-[#E85627]" />
-                  Bảng Phân Bổ Chi Tiết Toàn Bộ Thu Nhập
+            <div className="p-3 sm:p-4 border-b border-slate-200 flex items-center justify-between gap-2 bg-slate-50/50">
+              <div className="min-w-0">
+                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                  <ReceiptText className="w-4 h-4 text-[#E85627] shrink-0" />
+                  <span className="truncate">Chi Tiết Phân Bổ</span>
                 </h3>
-                <p className="text-[11px] text-slate-500">
-                  Ngày tính: {result.formattedDate} • Thu nhập: {formatCurrencyVND(result.totalIncome)}
+                <p className="text-[11px] text-slate-500 truncate">
+                  {result.formattedDate} · {formatCurrencyVND(result.totalIncome)}
                 </p>
               </div>
 
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => exportSingleRecordToExcel(result)}
-                  className="px-2.5 py-1.5 bg-[#FFF3EE] hover:bg-[#FFE6DB] text-[#C94218] border border-[#FAD4C5] rounded-md text-xs font-semibold flex items-center gap-1.5 transition-all shadow-2xs cursor-pointer"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  Xuất Excel bảng này
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => exportSingleRecordToExcel(result)}
+                className="px-2.5 py-1.5 bg-[#FFF3EE] hover:bg-[#FFE6DB] text-[#C94218] border border-[#FAD4C5] rounded-md text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer shrink-0"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Xuất Excel</span>
+              </button>
             </div>
 
             {/* Visual distribution bar */}
-            <div className="px-4 py-2.5 border-b border-slate-100 bg-white">
-              <div className="text-[11px] font-semibold text-slate-500 mb-1.5 flex items-center justify-between">
-                <span>Tỷ lệ phân chia trực quan:</span>
-                <span className="font-mono-num text-[10px] text-slate-400">
-                  Tiền nhà ({Math.round((result.houseRent / result.totalIncome) * 100)}%) + 5 Quỹ ({100 - Math.round((result.houseRent / result.totalIncome) * 100)}%)
-                </span>
+            <div className="px-3 sm:px-4 py-2 border-b border-slate-100 bg-white">
+              <div className="text-[10px] font-mono text-slate-500 mb-1 flex items-center justify-end">
+                Nhà {Math.round((result.houseRent / result.totalIncome) * 100)}% · 5 Quỹ {100 - Math.round((result.houseRent / result.totalIncome) * 100)}%
               </div>
-              <div className="h-2.5 w-full bg-slate-100 rounded-md overflow-hidden flex gap-0.5 p-0.5">
-                {/* House rent block */}
+              <div className="h-2 w-full bg-slate-100 rounded-md overflow-hidden flex gap-0.5 p-0.5">
                 <div
                   style={{ width: `${(result.houseRent / result.totalIncome) * 100}%` }}
                   className="h-full bg-slate-600 rounded-xs"
@@ -987,46 +1047,33 @@ export const AllocateTab: React.FC<AllocateTabProps> = ({
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
-                  <tr className="bg-slate-100/90 text-slate-700 text-[11px] font-bold uppercase tracking-wider border-b border-slate-200">
-                    <th className="py-2.5 px-3 sm:px-4">Tên Quỹ & Mục Đích</th>
-                    <th className="py-2.5 px-3 text-center sm:text-left">Nơi Lưu Trữ</th>
-                    <th className="py-2.5 px-2 text-center">Tỷ Lệ</th>
-                    <th className="py-2.5 px-3 sm:px-4 text-right">Số Tiền Phân Bổ</th>
-                    <th className="py-2.5 px-3 hidden md:table-cell">Ghi Chú & Định Hướng</th>
-                    <th className="py-2.5 px-2 text-center">Thao Tác</th>
+                  <tr className="bg-slate-100/90 text-slate-700 text-[10px] sm:text-[11px] font-bold uppercase tracking-wider border-b border-slate-200">
+                    <th className="py-2 px-3 sm:px-4">Quỹ</th>
+                    <th className="py-2 px-2 sm:px-3">Nơi lưu</th>
+                    <th className="py-2 px-1.5 text-center">%</th>
+                    <th className="py-2 px-2.5 sm:px-4 text-right">Số tiền</th>
+                    <th className="py-2 px-2 text-center">Chép</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-xs">
                   {/* Fixed House Rent Row */}
                   <tr className="hover:bg-slate-50/70 transition-colors">
                     <td className="py-2.5 px-3 sm:px-4">
-                      <div className="flex items-center gap-2.5">
-                        <div className="w-7 h-7 rounded-md bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+                      <div className="flex items-center gap-2">
+                        <div className="w-6 h-6 rounded-md bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
                           <FundIcon name="Home" className="w-3.5 h-3.5" />
                         </div>
-                        <div>
-                          <div className="font-bold text-slate-800">
-                            Tiền nhà cố định
-                          </div>
-                          <div className="text-[11px] text-slate-500">
-                            Chi trả phòng trọ / căn hộ hàng tháng
-                          </div>
-                        </div>
+                        <span className="font-bold text-slate-800">Tiền nhà</span>
                       </div>
                     </td>
-                    <td className="py-2.5 px-3 text-center sm:text-left">
+                    <td className="py-2.5 px-2 sm:px-3">
                       {renderStorageBadge(result.houseRentStorage || settings.houseRentStorage || 'SHB')}
                     </td>
-                    <td className="py-2.5 px-2 text-center">
-                      <span className="inline-block px-1.5 py-0.2 bg-slate-100 text-slate-700 rounded text-[10px] font-semibold">
-                        Cố định
-                      </span>
+                    <td className="py-2.5 px-1.5 text-center text-slate-500 text-[11px]">
+                      —
                     </td>
-                    <td className="py-2.5 px-3 sm:px-4 text-right font-bold text-slate-900 font-mono-num text-sm">
+                    <td className="py-2.5 px-2.5 sm:px-4 text-right font-bold text-slate-900 font-mono-num text-xs sm:text-sm whitespace-nowrap">
                       {formatCurrencyVND(result.houseRent)}
-                    </td>
-                    <td className="py-2.5 px-3 hidden md:table-cell text-[11px] text-slate-500">
-                      Trừ trước khi chia các quỹ %
                     </td>
                     <td className="py-2.5 px-2 text-center">
                       <button
@@ -1055,9 +1102,9 @@ export const AllocateTab: React.FC<AllocateTabProps> = ({
                         }`}
                       >
                         <td className="py-2.5 px-3 sm:px-4">
-                          <div className="flex items-center gap-2.5">
+                          <div className="flex items-center gap-2">
                             <div
-                              className={`w-7 h-7 rounded-md flex items-center justify-center shrink-0 ${
+                              className={`w-6 h-6 rounded-md flex items-center justify-center shrink-0 ${
                                 item.fundId === 'laptop'
                                   ? 'bg-[#FFF8EB] text-[#D97706]'
                                   : item.fundId === 'parents'
@@ -1071,31 +1118,19 @@ export const AllocateTab: React.FC<AllocateTabProps> = ({
                             >
                               <FundIcon name={item.iconName} className="w-3.5 h-3.5" />
                             </div>
-                            <div>
-                              <div className="font-bold text-slate-800 flex items-center gap-1.5">
-                                <span className={isCompleted ? 'line-through text-slate-400' : ''}>
-                                  {item.name}
-                                </span>
-                              </div>
-                              <div className="text-[10px] text-slate-500 md:hidden">
-                                {item.description}
-                              </div>
-                            </div>
+                            <span className={`font-bold text-slate-800 ${isCompleted ? 'line-through text-slate-400' : ''}`}>
+                              {item.name}
+                            </span>
                           </div>
                         </td>
-                        <td className="py-2.5 px-3 text-center sm:text-left">
+                        <td className="py-2.5 px-2 sm:px-3">
                           {renderStorageBadge(item.storageLocation)}
                         </td>
-                        <td className="py-2.5 px-2 text-center">
-                          <span className="inline-block px-2 py-0.2 bg-slate-100 text-slate-800 rounded font-bold font-mono-num text-[11px]">
-                            {item.percentage}%
-                          </span>
+                        <td className="py-2.5 px-1.5 text-center font-bold font-mono-num text-[11px] text-slate-700">
+                          {item.percentage}%
                         </td>
-                        <td className="py-2.5 px-3 sm:px-4 text-right font-bold text-slate-900 font-mono-num text-sm">
+                        <td className="py-2.5 px-2.5 sm:px-4 text-right font-bold text-slate-900 font-mono-num text-xs sm:text-sm whitespace-nowrap">
                           {formatCurrencyVND(item.amount)}
-                        </td>
-                        <td className="py-2.5 px-3 hidden md:table-cell text-[11px] text-slate-500">
-                          {item.description}
                         </td>
                         <td className="py-2.5 px-2 text-center">
                           <div className="flex items-center justify-center gap-1">
@@ -1136,44 +1171,30 @@ export const AllocateTab: React.FC<AllocateTabProps> = ({
 
                 {/* SUMMARY FOOTER ROW */}
                 <tfoot>
-                  <tr className="bg-slate-100/95 font-bold border-t-2 border-slate-300 text-slate-900">
-                    <td className="py-3 px-3 sm:px-4">
+                  <tr className="bg-slate-100/95 font-bold border-t border-slate-300 text-slate-900">
+                    <td className="py-2.5 px-3 sm:px-4" colSpan={2}>
                       <div className="flex items-center gap-2">
-                        <span className="text-xs uppercase tracking-tight">TỔNG CỘNG:</span>
+                        <span className="text-xs uppercase tracking-tight">Tổng cộng</span>
                         {isMatch ? (
-                          <span className="inline-flex items-center gap-1 text-[10px] bg-[#FFF3EE] text-[#C94218] border border-[#FAD4C5] px-2 py-0.5 rounded font-mono font-bold" title="Thuật toán Largest Remainder bảo đảm chính xác 100% từng đồng, 0 đồng sai lệch">
+                          <span className="inline-flex items-center gap-1 text-[10px] text-[#C94218] font-mono font-bold">
                             <CheckCircle2 className="w-3 h-3 text-[#E85627]" />
-                            Khớp 100% (0đ lệch)
+                            Khớp 100%
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 text-[10px] bg-rose-100 text-rose-800 border border-rose-300 px-2 py-0.2 rounded font-mono">
+                          <span className="inline-flex items-center gap-1 text-[10px] text-rose-700 font-mono">
                             <AlertCircle className="w-3 h-3 text-rose-600" />
                             Lệch
                           </span>
                         )}
                       </div>
                     </td>
-                    <td className="py-3 px-3 text-center sm:text-left text-[11px] text-slate-500 font-normal hidden sm:table-cell">
-                      Tất cả các ví
-                    </td>
-                    <td className="py-3 px-2 text-center font-mono-num text-[11px]">
+                    <td className="py-2.5 px-1.5 text-center font-mono-num text-[11px]">
                       100%
                     </td>
-                    <td className="py-3 px-3 sm:px-4 text-right font-mono-num text-base text-[#E85627]">
+                    <td className="py-2.5 px-2.5 sm:px-4 text-right font-mono-num text-sm sm:text-base text-[#E85627] whitespace-nowrap">
                       {formatCurrencyVND(calculatedSum)}
                     </td>
-                    <td className="py-3 px-3 hidden md:table-cell text-[10px] text-slate-500 italic">
-                      Đã ghi nhận dữ liệu
-                    </td>
-                    <td className="py-3 px-2 text-center">
-                      <button
-                        type="button"
-                        onClick={onNavigateToHistory}
-                        className="text-[11px] text-[#E85627] hover:text-[#D1481C] font-bold underline underline-offset-2 cursor-pointer"
-                      >
-                        Lịch Sử
-                      </button>
-                    </td>
+                    <td className="py-2.5 px-2" />
                   </tr>
                 </tfoot>
               </table>
