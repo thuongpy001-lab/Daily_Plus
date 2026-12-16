@@ -93,7 +93,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   const handleResetDefaults = () => {
     if (
       window.confirm(
-        'Bạn có chắc chắn muốn khôi phục lại cấu hình gốc (Tiền nhà: 2.500.000đ [SHB], Laptop [ZaloPay 25%], Bố mẹ [MoMo (Bố mẹ) 15%], Thiết yếu [BIDV 35%], Tích lũy [MoMo (Tích lũy) 15%], Vui chơi [SHB 10%])?'
+        'Bạn có chắc chắn muốn khôi phục lại cấu hình gốc (Tiền nhà: 2.500.000đ [SHB], Laptop [ZaloPay 25%], Bố mẹ [MoMo (Bố mẹ) 15%], Thiết yếu [BIDV 35%], Tích lũy [MoMo (Tích lũy) 15%], Vui chơi [SHB 5%], Phát sinh [SHB 5%])?'
       )
     ) {
       setHouseRentInput(formatInputNumber(DEFAULT_SETTINGS.houseRent));
@@ -191,7 +191,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-slate-900 font-bold text-sm">
                 <Percent className="w-4 h-4 text-[#F79A2E]" />
-                <span>2. Tỷ lệ & Nơi lưu trữ 5 quỹ</span>
+                <span>2. Tỷ lệ & Nơi lưu trữ {funds.length} quỹ</span>
               </div>
 
               {/* Total Percentage Status Badge */}
@@ -240,6 +240,8 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                           ? 'bg-amber-100 text-amber-700'
                           : fund.id === 'savings'
                           ? 'bg-orange-100 text-[#C94218]'
+                          : fund.id === 'incidentals'
+                          ? 'bg-sky-100 text-sky-700'
                           : 'bg-purple-100 text-purple-700'
                       }`}
                     >

@@ -17,14 +17,19 @@ export function exportRecordsToExcel(records: AllocationRecord[], filenamePrefix
     const essential = rec.allocations.find((f) => f.fundId === 'essential' || f.name.includes('thiết yếu'))?.amount || 0;
     const savings = rec.allocations.find((f) => f.fundId === 'savings' || f.name.includes('Tích lũy'))?.amount || 0;
     const entertainment = rec.allocations.find((f) => f.fundId === 'entertainment' || f.name.includes('Vui chơi'))?.amount || 0;
+    const incidentals = rec.allocations.find((f) => f.fundId === 'incidentals' || f.name.includes('Phát sinh'))?.amount || 0;
 
     // Any other custom funds
     const otherFunds = rec.allocations
-      .filter((f) => !['laptop', 'parents', 'essential', 'savings', 'entertainment'].includes(f.fundId))
+      .filter((f) => !['laptop', 'parents', 'essential', 'savings', 'entertainment', 'incidentals'].includes(f.fundId))
       .map((f) => `${f.name} (${f.storageLocation || 'Khác'}): ${f.amount.toLocaleString('vi-VN')}đ`)
       .join('; ');
 
-    const totalSHB = rec.houseRent + entertainment;
+    const totalSHB =
+      ((rec.houseRentStorage || 'SHB').toUpperCase() === 'SHB' ? rec.houseRent : 0) +
+      rec.allocations
+        .filter((f) => (f.storageLocation || '').toUpperCase() === 'SHB')
+        .reduce((sum, f) => sum + f.amount, 0);
     const totalZaloPay = laptop;
     const totalBIDV = essential;
 
@@ -38,10 +43,11 @@ export function exportRecordsToExcel(records: AllocationRecord[], filenamePrefix
       'Hỗ trợ bố mẹ [MoMo (Bố mẹ)] (VNĐ)': parents,
       'Chi tiêu thiết yếu [BIDV] (VNĐ)': essential,
       'Tích lũy dài hạn / dự phòng [MoMo (Tích lũy)] (VNĐ)': savings,
-      'Vui chơi / phát sinh [SHB] (VNĐ)': entertainment,
+      'Vui chơi (VNĐ)': entertainment,
+      'Phát sinh (VNĐ)': incidentals,
       'Chuyển MoMo - Bố mẹ (VNĐ)': parents,
       'Chuyển MoMo - Tích lũy (VNĐ)': savings,
-      'Tổng nạp SHB (Tiền nhà + Vui chơi) (VNĐ)': totalSHB,
+      'Tổng nạp SHB (VNĐ)': totalSHB,
       'Tổng nạp BIDV (Thiết yếu) (VNĐ)': totalBIDV,
       'Tổng nạp ZaloPay (Mua Laptop) (VNĐ)': totalZaloPay,
       'Ghi chú': rec.note || (otherFunds ? `Quỹ khác: ${otherFunds}` : ''),

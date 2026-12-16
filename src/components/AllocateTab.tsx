@@ -1014,7 +1014,7 @@ export const AllocateTab: React.FC<AllocateTabProps> = ({
             {/* Visual distribution bar */}
             <div className="px-3 sm:px-4 py-2 border-b border-slate-100 bg-white">
               <div className="text-[10px] font-mono text-slate-500 mb-1 flex items-center justify-end">
-                Nhà {Math.round((result.houseRent / result.totalIncome) * 100)}% · 5 Quỹ {100 - Math.round((result.houseRent / result.totalIncome) * 100)}%
+                Nhà {Math.round((result.houseRent / result.totalIncome) * 100)}% · {result.allocations.length} Quỹ {100 - Math.round((result.houseRent / result.totalIncome) * 100)}%
               </div>
               <div className="h-2 w-full bg-slate-100 rounded-md overflow-hidden flex gap-0.5 p-0.5">
                 <div
@@ -1030,6 +1030,7 @@ export const AllocateTab: React.FC<AllocateTabProps> = ({
                     amber: 'bg-amber-500',
                     indigo: 'bg-indigo-500',
                     purple: 'bg-purple-500',
+                    sky: 'bg-sky-500',
                   };
                   return (
                     <div
@@ -1113,6 +1114,8 @@ export const AllocateTab: React.FC<AllocateTabProps> = ({
                                   ? 'bg-amber-100 text-amber-700'
                                   : item.fundId === 'savings'
                                   ? 'bg-orange-100 text-[#C94218]'
+                                  : item.fundId === 'incidentals'
+                                  ? 'bg-sky-100 text-sky-700'
                                   : 'bg-purple-100 text-purple-700'
                               }`}
                             >

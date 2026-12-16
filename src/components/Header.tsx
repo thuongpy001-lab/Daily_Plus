@@ -15,7 +15,7 @@ export const Header: React.FC<HeaderProps> = ({
   brand,
 }) => {
   return (
-    <header className="relative sm:sticky sm:top-0 z-30 bg-slate-900 text-slate-100 border-b border-slate-800 shadow-sm">
+    <header className="relative sm:sticky sm:top-0 z-30 bg-slate-900/85 backdrop-blur-xl backdrop-saturate-150 text-slate-100 border-b border-white/10 shadow-sm">
       <div className="max-w-6xl mx-auto px-3 sm:px-6">
         <div className="flex items-center justify-between gap-3 h-12 sm:h-14">
           {/* Logo & Customizable Brand */}

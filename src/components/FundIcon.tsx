@@ -13,6 +13,7 @@ import {
   CreditCard,
   Building,
   Briefcase,
+  Zap,
   LucideProps,
 } from 'lucide-react';
 
@@ -48,6 +49,8 @@ export const FundIcon: React.FC<FundIconProps> = ({ name, ...props }) => {
       return <Building {...props} />;
     case 'Briefcase':
       return <Briefcase {...props} />;
+    case 'Zap':
+      return <Zap {...props} />;
     default:
       return <Coins {...props} />;
   }

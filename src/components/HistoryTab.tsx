@@ -219,11 +219,6 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
 
           {filteredRecords.map((rec) => {
             const isExpanded = expandedRecordId === rec.id;
-            const laptop = rec.allocations.find((f) => f.fundId === 'laptop' || f.name.includes('Laptop'))?.amount || 0;
-            const parents = rec.allocations.find((f) => f.fundId === 'parents' || f.name.includes('bố mẹ'))?.amount || 0;
-            const essential = rec.allocations.find((f) => f.fundId === 'essential' || f.name.includes('thiết yếu'))?.amount || 0;
-            const savings = rec.allocations.find((f) => f.fundId === 'savings' || f.name.includes('Tích lũy'))?.amount || 0;
-            const entertainment = rec.allocations.find((f) => f.fundId === 'entertainment' || f.name.includes('Vui chơi'))?.amount || 0;
 
             return (
               <div
@@ -290,42 +285,39 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
                   </div>
 
                   {/* Summary Grid */}
-                  <div className="mt-2.5 pt-2.5 border-t border-slate-100 grid grid-cols-2 sm:grid-cols-5 gap-1.5 text-xs">
-                    <div className="bg-slate-50 border border-slate-200/60 rounded-md p-1.5">
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="text-slate-500 text-[10px] truncate">Laptop (25%)</span>
-                        <span className="text-[9px] text-sky-700 font-bold shrink-0">ZaloPay</span>
-                      </div>
-                      <span className="font-bold text-slate-800 font-mono-num text-[11px] mt-0.5 block">{formatCurrencyVND(laptop)}</span>
-                    </div>
-                    <div className="bg-rose-50/70 border border-rose-100 rounded-md p-1.5">
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="text-rose-600 text-[10px] truncate">Bố mẹ (15%)</span>
-                        <span className="text-[9px] text-rose-700 font-bold shrink-0">MoMo</span>
-                      </div>
-                      <span className="font-bold text-rose-700 font-mono-num text-[11px] mt-0.5 block">{formatCurrencyVND(parents)}</span>
-                    </div>
-                    <div className="bg-amber-50/70 border border-amber-100 rounded-md p-1.5">
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="text-amber-700 text-[10px] truncate">Thiết yếu (35%)</span>
-                        <span className="text-[9px] text-emerald-700 font-bold shrink-0">BIDV</span>
-                      </div>
-                      <span className="font-bold text-amber-800 font-mono-num text-[11px] mt-0.5 block">{formatCurrencyVND(essential)}</span>
-                    </div>
-                    <div className="bg-indigo-50/70 border border-indigo-100 rounded-md p-1.5">
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="text-indigo-600 text-[10px] truncate">Tích lũy (15%)</span>
-                        <span className="text-[9px] text-indigo-700 font-bold shrink-0">MoMo</span>
-                      </div>
-                      <span className="font-bold text-indigo-700 font-mono-num text-[11px] mt-0.5 block">{formatCurrencyVND(savings)}</span>
-                    </div>
-                    <div className="bg-purple-50/70 border border-purple-100 rounded-md p-1.5 col-span-2 sm:col-span-1">
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="text-purple-600 text-[10px] truncate">Vui chơi (10%)</span>
-                        <span className="text-[9px] text-amber-700 font-bold shrink-0">SHB</span>
-                      </div>
-                      <span className="font-bold text-purple-700 font-mono-num text-[11px] mt-0.5 block">{formatCurrencyVND(entertainment)}</span>
-                    </div>
+                  <div className="mt-2.5 pt-2.5 border-t border-slate-100 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-1.5 text-xs">
+                    {rec.allocations.map((fund) => {
+                      const cardStyle =
+                        fund.fundId === 'laptop'
+                          ? 'bg-slate-50 border-slate-200/60 text-slate-800'
+                          : fund.fundId === 'parents'
+                          ? 'bg-rose-50/70 border-rose-100 text-rose-700'
+                          : fund.fundId === 'essential'
+                          ? 'bg-amber-50/70 border-amber-100 text-amber-800'
+                          : fund.fundId === 'savings'
+                          ? 'bg-indigo-50/70 border-indigo-100 text-indigo-700'
+                          : fund.fundId === 'incidentals'
+                          ? 'bg-sky-50/70 border-sky-100 text-sky-700'
+                          : 'bg-purple-50/70 border-purple-100 text-purple-700';
+
+                      return (
+                        <div key={fund.fundId} className={`border rounded-md p-1.5 ${cardStyle}`}>
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="text-[10px] truncate opacity-85">
+                              {fund.name} ({fund.percentage}%)
+                            </span>
+                            {fund.storageLocation && (
+                              <span className="text-[9px] font-bold shrink-0 opacity-90">
+                                {fund.storageLocation}
+                              </span>
+                            )}
+                          </div>
+                          <span className="font-bold font-mono-num text-[11px] mt-0.5 block">
+                            {formatCurrencyVND(fund.amount)}
+                          </span>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
 

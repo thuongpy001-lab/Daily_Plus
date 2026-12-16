@@ -33,7 +33,9 @@ export default function App() {
       if (saved) {
         const parsed = JSON.parse(saved);
         if (parsed && typeof parsed.houseRent === 'number' && Array.isArray(parsed.funds)) {
-          const mergedFunds = parsed.funds.map((f: any) => {
+          const hasIncidentals = parsed.funds.some((f: any) => f.id === 'incidentals');
+          const mergedFunds: any[] = [];
+          parsed.funds.forEach((f: any) => {
             const def = DEFAULT_SETTINGS.funds.find((df) => df.id === f.id);
             let storage = f.storageLocation || def?.storageLocation || 'Khác';
             if (f.id === 'parents' && storage === 'MoMo') {
@@ -42,11 +44,33 @@ export default function App() {
             if (f.id === 'savings' && storage === 'MoMo') {
               storage = 'MoMo (Tích lũy)';
             }
-            return {
-              ...f,
-              isQuickTransferTarget: false,
-              storageLocation: storage,
-            };
+
+            if (!hasIncidentals && f.id === 'entertainment') {
+              const pct = Number(f.percentage) || 0;
+              const firstHalf = Math.ceil(pct / 2);
+              const secondHalf = pct - firstHalf;
+              const incDef = DEFAULT_SETTINGS.funds.find((df) => df.id === 'incidentals')!;
+              mergedFunds.push({
+                ...f,
+                name: f.name === 'Vui chơi / phát sinh' ? 'Vui chơi' : f.name,
+                description: def?.description || f.description,
+                percentage: firstHalf,
+                isQuickTransferTarget: false,
+                storageLocation: storage,
+              });
+              mergedFunds.push({
+                ...incDef,
+                percentage: secondHalf,
+                storageLocation: storage,
+                isQuickTransferTarget: false,
+              });
+            } else {
+              mergedFunds.push({
+                ...f,
+                isQuickTransferTarget: false,
+                storageLocation: storage,
+              });
+            }
           });
           return {
             ...parsed,
