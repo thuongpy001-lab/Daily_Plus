@@ -1,0 +1,66 @@
+import { AppSettings, FundRule } from './types';
+
+export const DEFAULT_FUNDS: FundRule[] = [
+  {
+    id: 'laptop',
+    name: 'Tiết kiệm mua Laptop',
+    percentage: 25,
+    description: 'Tích lũy mua máy tính, công cụ làm việc & học tập',
+    iconName: 'Laptop',
+    colorClass: 'emerald',
+    isQuickTransferTarget: false,
+    storageLocation: 'ZaloPay',
+  },
+  {
+    id: 'parents',
+    name: 'Hỗ trợ bố mẹ',
+    percentage: 15,
+    description: 'Chuyển tiền phụng dưỡng, biếu gia đình hàng tháng',
+    iconName: 'HeartHandshake',
+    colorClass: 'rose',
+    isQuickTransferTarget: false,
+    storageLocation: 'MoMo (Bố mẹ)',
+  },
+  {
+    id: 'essential',
+    name: 'Chi tiêu thiết yếu',
+    percentage: 35,
+    description: 'Ăn uống, xăng xe, điện thoại, nhu yếu phẩm & sức khỏe',
+    iconName: 'ShoppingCart',
+    colorClass: 'amber',
+    isQuickTransferTarget: false,
+    storageLocation: 'BIDV',
+  },
+  {
+    id: 'savings',
+    name: 'Tích lũy dài hạn / dự phòng',
+    percentage: 15,
+    description: 'Quỹ khẩn cấp 3-6 tháng, gửi tiết kiệm sinh lời an toàn',
+    iconName: 'PiggyBank',
+    colorClass: 'indigo',
+    isQuickTransferTarget: false,
+    storageLocation: 'MoMo (Tích lũy)',
+  },
+  {
+    id: 'entertainment',
+    name: 'Vui chơi / phát sinh',
+    percentage: 10,
+    description: 'Gặp gỡ bạn bè, cafe, giải trí & chi tiêu ngẫu hứng',
+    iconName: 'Sparkles',
+    colorClass: 'purple',
+    isQuickTransferTarget: false,
+    storageLocation: 'SHB',
+  },
+];
+
+export const DEFAULT_SETTINGS: AppSettings = {
+  houseRent: 2500000, // 2.500.000 VNĐ
+  houseRentStorage: 'SHB',
+  funds: DEFAULT_FUNDS,
+};
+
+export const STORAGE_KEYS = {
+  SETTINGS: 'qltc_settings_v1',
+  HISTORY: 'qltc_history_v1',
+  CURRENT_INPUT: 'qltc_current_input_v1',
+};

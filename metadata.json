@@ -1,0 +1,6 @@
+{
+  "name": "Quản Lý Tài Chính Cá Nhân",
+  "description": "Ứng dụng phân bổ ngân sách, chia quỹ thu nhập hàng tháng, tính tổng chuyển khoản nhanh và xuất báo cáo Excel.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
