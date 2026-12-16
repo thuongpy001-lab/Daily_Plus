@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   StickyNote,
   Clock,
@@ -81,6 +81,28 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
     mode: 'unlock' | 'create-pin' | 'disable-lock';
     noteId?: string;
   } | null>(null);
+  const checklistRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const pendingFocusRowIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const focusId = pendingFocusRowIdRef.current;
+    if (!focusId) return;
+    const el = checklistRefs.current[focusId];
+    if (el) {
+      el.focus();
+      pendingFocusRowIdRef.current = null;
+    }
+  }, [noteChecklist]);
+
+  const insertChecklistRowAfter = (afterIndex: number) => {
+    const newId = 'c_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+    pendingFocusRowIdRef.current = newId;
+    setNoteChecklist((prev) => {
+      const next = [...prev];
+      next.splice(afterIndex + 1, 0, { id: newId, text: '', done: false });
+      return next;
+    });
+  };
 
   // --- Deadlines State ---
   const [showDeadlineForm, setShowDeadlineForm] = useState(false);
@@ -352,6 +374,21 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
                 type="text"
                 value={noteTitle}
                 onChange={(e) => setNoteTitle(e.target.value)}
+                onKeyDown={(e) => {
+                  if (
+                    noteType === 'checklist' &&
+                    (e.key === 'Enter' || e.keyCode === 13) &&
+                    !e.nativeEvent.isComposing
+                  ) {
+                    e.preventDefault();
+                    if (noteChecklist.length > 0) {
+                      checklistRefs.current[noteChecklist[0].id]?.focus();
+                    } else {
+                      insertChecklistRowAfter(-1);
+                    }
+                  }
+                }}
+                enterKeyHint={noteType === 'checklist' ? 'next' : 'done'}
                 placeholder={noteType === 'checklist' ? 'Tiêu đề checklist...' : 'Tiêu đề ghi chú...'}
                 className="w-full px-3 py-2 text-sm font-bold bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-[#E85627]"
               />
@@ -369,14 +406,24 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
                   {noteChecklist.map((row, idx) => (
                     <div key={row.id} className="flex items-center gap-2">
                       <input
+                        ref={(el) => {
+                          checklistRefs.current[row.id] = el;
+                        }}
                         type="text"
+                        enterKeyHint="next"
                         value={row.text}
                         onChange={(e) =>
                           setNoteChecklist((prev) =>
                             prev.map((r) => (r.id === row.id ? { ...r, text: e.target.value } : r))
                           )
                         }
-                        placeholder={`Mục ${idx + 1}...`}
+                        onKeyDown={(e) => {
+                          if ((e.key === 'Enter' || e.keyCode === 13) && !e.nativeEvent.isComposing) {
+                            e.preventDefault();
+                            insertChecklistRowAfter(idx);
+                          }
+                        }}
+                        placeholder={`Mục ${idx + 1}... (Enter để thêm dòng)`}
                         className="flex-1 px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-md focus:outline-none focus:border-[#E85627]"
                       />
                       {noteChecklist.length > 1 && (
@@ -394,12 +441,7 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
                   ))}
                   <button
                     type="button"
-                    onClick={() =>
-                      setNoteChecklist((prev) => [
-                        ...prev,
-                        { id: 'c_' + Date.now() + Math.random(), text: '', done: false },
-                      ])
-                    }
+                    onClick={() => insertChecklistRowAfter(noteChecklist.length - 1)}
                     className="text-xs font-semibold text-[#E85627] flex items-center gap-1 cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" /> Thêm dòng

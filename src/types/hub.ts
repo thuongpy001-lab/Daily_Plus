@@ -114,4 +114,4 @@ export interface HubData {
   brand: BrandProfile;
 }
 
-export type HubSection = 'notes' | 'music' | 'quiz' | 'docs';
+export type HubSection = 'notes' | 'music' | 'docs';
