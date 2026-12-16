@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Header, ActiveTab } from './components/Header';
 import { BottomNav } from './components/BottomNav';
@@ -11,18 +11,13 @@ import { AllocateTab } from './components/AllocateTab';
 import { HistoryTab } from './components/HistoryTab';
 import { SettingsTab } from './components/SettingsTab';
 import { PersonalHubTab } from './components/hub/PersonalHubTab';
-import { QuickDropModal } from './components/hub/QuickDropModal';
-import { NotificationModal } from './components/hub/NotificationModal';
 import { AppSettings, AllocationRecord } from './types';
-import { HubData, AppNotification } from './types/hub';
+import { HubData } from './types/hub';
 import { DEFAULT_SETTINGS, STORAGE_KEYS } from './constants';
-import { loadHubData, saveHubData, playIphoneTing } from './utils/hubStorage';
-import { toIsoDate, getHolidaysForDate, getDayDiffFromToday } from './utils/lunarHolidays';
+import { loadHubData, saveHubData } from './utils/hubStorage';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('allocate');
-  const [showQuickDrop, setShowQuickDrop] = useState(false);
-  const [showNotifications, setShowNotifications] = useState(false);
 
   const handleSelectTab = (tab: ActiveTab) => {
     setActiveTab(tab);
@@ -93,67 +88,6 @@ export default function App() {
     });
   };
 
-  // Daily reminder check for today's & tomorrow's holidays, events, and deadlines
-  useEffect(() => {
-    const todayIso = toIsoDate(new Date());
-    const dailyKey = `notif_checked_${todayIso}`;
-    if (localStorage.getItem(dailyKey)) return;
-
-    const newNotifs: AppNotification[] = [];
-    const todayHolidays = getHolidaysForDate(todayIso);
-    if (todayHolidays.length > 0) {
-      newNotifs.push({
-        id: `hol_${todayIso}`,
-        title: `📌 Hôm nay: ${todayHolidays.map((h) => `${h.icon} ${h.name}`).join(', ')}`,
-        createdAt: new Date().toISOString(),
-        read: false,
-      });
-    }
-
-    hubData.deadlines
-      .filter((d) => !d.deletedAt && !d.completed)
-      .forEach((dl) => {
-        const diff = getDayDiffFromToday(dl.dueDate.slice(0, 10));
-        if (diff === 0 || diff === 1) {
-          newNotifs.push({
-            id: `dl_${dl.id}_${todayIso}`,
-            title: diff === 0 ? `⏰ Hạn hôm nay: ${dl.title}` : `🔔 Ngày mai tới hạn: ${dl.title}`,
-            body: dl.subject ? `Môn: ${dl.subject}` : undefined,
-            createdAt: new Date().toISOString(),
-            read: false,
-          });
-        }
-      });
-
-    hubData.events
-      .filter((ev) => !ev.deletedAt)
-      .forEach((ev) => {
-        const diff = getDayDiffFromToday(ev.date, ev.repeatYearly);
-        if (diff === 0 || diff === 1) {
-          newNotifs.push({
-            id: `ev_${ev.id}_${todayIso}`,
-            title:
-              diff === 0
-                ? `🎉 Sự kiện hôm nay: ${ev.icon || ''} ${ev.title}`
-                : `🔔 Sự kiện ngày mai: ${ev.icon || ''} ${ev.title}`,
-            createdAt: new Date().toISOString(),
-            read: false,
-          });
-        }
-      });
-
-    localStorage.setItem(dailyKey, '1');
-    if (newNotifs.length > 0) {
-      updateHubData((prev) => ({
-        ...prev,
-        notifications: [...newNotifs, ...prev.notifications].slice(0, 30),
-      }));
-      if (hubData.soundEnabled) {
-        playIphoneTing();
-      }
-    }
-  }, []);
-
   const handleUpdateSettings = (newSettings: AppSettings) => {
     setSettings(newSettings);
     try {
@@ -196,25 +130,6 @@ export default function App() {
     }
   };
 
-  const handleImportFullBackup = (payload: {
-    settings?: AppSettings;
-    records?: AllocationRecord[];
-    hubData?: HubData;
-  }) => {
-    if (payload.settings) {
-      handleUpdateSettings(payload.settings);
-    }
-    if (Array.isArray(payload.records)) {
-      setRecords(payload.records);
-      localStorage.setItem(STORAGE_KEYS.HISTORY, JSON.stringify(payload.records));
-    }
-    if (payload.hubData) {
-      updateHubData(() => payload.hubData!);
-    }
-  };
-
-  const unreadNotifCount = hubData.notifications.filter((n) => !n.read).length;
-
   return (
     <div className="min-h-screen bg-[#FAF8F5] text-slate-800 flex flex-col antialiased">
       {/* Top Navigation Header */}
@@ -222,10 +137,6 @@ export default function App() {
         activeTab={activeTab}
         onSelectTab={handleSelectTab}
         brand={hubData.brand}
-        unreadNotifCount={unreadNotifCount}
-        quickDropCount={hubData.quickDrops.length}
-        onOpenQuickDrop={() => setShowQuickDrop(true)}
-        onOpenNotifications={() => setShowNotifications(true)}
       />
 
       {/* Main Content Area with bottom clearance for floating iPhone flybutton dock */}
@@ -291,10 +202,8 @@ export default function App() {
               <SettingsTab
                 settings={settings}
                 onSaveSettings={handleUpdateSettings}
-                records={records}
                 hubData={hubData}
                 onUpdateHubData={updateHubData}
-                onImportFullBackup={handleImportFullBackup}
               />
             </motion.div>
           )}
@@ -307,44 +216,6 @@ export default function App() {
         onSelectTab={handleSelectTab}
         historyCount={records.length}
       />
-
-      {/* QuickDrop Modal */}
-      {showQuickDrop && (
-        <QuickDropModal
-          items={hubData.quickDrops}
-          onUpdateItems={(quickDrops) =>
-            updateHubData((prev) => ({ ...prev, quickDrops }))
-          }
-          onClose={() => setShowQuickDrop(false)}
-        />
-      )}
-
-      {/* Notification Inbox Modal */}
-      {showNotifications && (
-        <NotificationModal
-          notifications={hubData.notifications}
-          soundEnabled={hubData.soundEnabled}
-          onToggleSound={() =>
-            updateHubData((prev) => ({ ...prev, soundEnabled: !prev.soundEnabled }))
-          }
-          onMarkAllRead={() =>
-            updateHubData((prev) => ({
-              ...prev,
-              notifications: prev.notifications.map((n) => ({ ...n, read: true })),
-            }))
-          }
-          onDeleteOne={(id) =>
-            updateHubData((prev) => ({
-              ...prev,
-              notifications: prev.notifications.filter((n) => n.id !== id),
-            }))
-          }
-          onClearAll={() =>
-            updateHubData((prev) => ({ ...prev, notifications: [] }))
-          }
-          onClose={() => setShowNotifications(false)}
-        />
-      )}
     </div>
   );
 }

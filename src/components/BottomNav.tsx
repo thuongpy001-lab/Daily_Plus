@@ -46,7 +46,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
     <div className="fixed bottom-[max(12px,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-40 w-[min(calc(100vw-20px),320px)] sm:w-[344px] pointer-events-none">
       <nav
         aria-label="Menu nổi iPhone"
-        className="pointer-events-auto w-full flex items-center gap-1.5 p-1.5 rounded-full bg-slate-900/90 backdrop-blur-xl border border-white/15 shadow-[0_14px_38px_-8px_rgba(15,23,42,0.55),0_2px_12px_rgba(232,86,39,0.2)]"
+        className="pointer-events-auto w-full flex items-center gap-1.5 p-1.5 rounded-full bg-white/55 backdrop-blur-2xl backdrop-saturate-150 border border-white/75 ring-1 ring-slate-900/5 shadow-[0_14px_38px_-10px_rgba(15,23,42,0.22),0_4px_16px_rgba(232,86,39,0.12),inset_0_1px_1px_rgba(255,255,255,0.85)]"
       >
         {items.map((item) => {
           const isActive = activeTab === item.id;
@@ -60,8 +60,8 @@ export const BottomNav: React.FC<BottomNavProps> = ({
               aria-current={isActive ? 'page' : undefined}
               className={`relative flex flex-row items-center justify-center h-11 rounded-full transition-colors duration-200 active:scale-95 cursor-pointer whitespace-nowrap select-none ${
                 isActive
-                  ? 'flex-1 min-w-0 gap-1.5 px-3 bg-gradient-to-r from-[#E85627] to-[#F79A2E] text-white shadow-[0_4px_14px_rgba(232,86,39,0.45)]'
-                  : 'w-11 shrink-0 text-slate-300 hover:text-white hover:bg-white/10'
+                  ? 'flex-1 min-w-0 gap-1.5 px-3 bg-gradient-to-r from-[#E85627]/95 to-[#F79A2E]/95 text-white shadow-[0_6px_18px_rgba(232,86,39,0.38),inset_0_1px_0_rgba(255,255,255,0.3)]'
+                  : 'w-11 shrink-0 text-slate-700 hover:text-[#E85627] hover:bg-white/50'
               }`}
             >
               <div className="relative flex items-center justify-center shrink-0">
@@ -72,8 +72,8 @@ export const BottomNav: React.FC<BottomNavProps> = ({
                   <span
                     className={`absolute -top-1.5 -right-1.5 min-w-[15px] h-[15px] px-0.5 rounded-full text-[9px] font-bold font-mono-num flex items-center justify-center leading-none ${
                       isActive
-                        ? 'bg-slate-950/90 text-[#F79A2E]'
-                        : 'bg-[#E85627] text-white'
+                        ? 'bg-slate-900/90 text-[#F79A2E]'
+                        : 'bg-[#E85627] text-white shadow-xs'
                     }`}
                   >
                     {item.badge > 99 ? '99+' : item.badge}

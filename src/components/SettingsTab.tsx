@@ -10,24 +10,20 @@ import {
   Percent,
   Lock,
   Trash2,
-  Download,
-  Upload,
   Sparkles,
 } from 'lucide-react';
-import { AppSettings, FundRule, AllocationRecord } from '../types';
+import { AppSettings, FundRule } from '../types';
 import { HubData } from '../types/hub';
 import { DEFAULT_SETTINGS } from '../constants';
-import { formatCurrencyVND, formatInputNumber, parseFormattedNumber, numberToVietnameseWords } from '../utils/formatters';
+import { formatInputNumber, parseFormattedNumber, numberToVietnameseWords } from '../utils/formatters';
 import { FundIcon } from './FundIcon';
 import { PinModal } from './hub/PinModal';
 
 interface SettingsTabProps {
   settings: AppSettings;
   onSaveSettings: (newSettings: AppSettings) => void;
-  records: AllocationRecord[];
   hubData: HubData;
   onUpdateHubData: (updater: (prev: HubData) => HubData) => void;
-  onImportFullBackup: (payload: { settings?: AppSettings; records?: AllocationRecord[]; hubData?: HubData }) => void;
 }
 
 const COMMON_STORAGE_OPTIONS = ['SHB', 'MoMo (Bố mẹ)', 'MoMo (Tích lũy)', 'MoMo', 'ZaloPay', 'BIDV', 'Techcombank', 'Vietcombank', 'MB Bank', 'VPBank', 'Tiền mặt'];
@@ -35,10 +31,8 @@ const COMMON_STORAGE_OPTIONS = ['SHB', 'MoMo (Bố mẹ)', 'MoMo (Tích lũy)', 
 export const SettingsTab: React.FC<SettingsTabProps> = ({
   settings,
   onSaveSettings,
-  records,
   hubData,
   onUpdateHubData,
-  onImportFullBackup,
 }) => {
   const [houseRentInput, setHouseRentInput] = useState<string>(
     formatInputNumber(settings.houseRent)
@@ -354,10 +348,10 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
         </form>
       </div>
 
-      {/* Kho Cá Nhân & Bảo Mật / Sao Lưu */}
+      {/* Kho Cá Nhân & Bảo Mật */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-3.5 sm:p-6 space-y-4">
         <h2 className="text-sm sm:text-base font-bold text-slate-900">
-          Kho Cá Nhân & Sao Lưu
+          Kho Cá Nhân & Bảo Mật
         </h2>
 
         {/* Brand Customization */}
@@ -552,67 +546,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
             </div>
           );
         })()}
-
-        {/* JSON Export / Import */}
-        <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2">
-          <div className="text-xs font-bold text-slate-800">Sao lưu dữ liệu (JSON)</div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                const payload = {
-                  exportedAt: new Date().toISOString(),
-                  settings,
-                  records,
-                  hubData,
-                };
-                const blob = new Blob([JSON.stringify(payload, null, 2)], {
-                  type: 'application/json',
-                });
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = `backup_taichinh_khocanhan_${new Date().toISOString().slice(0, 10)}.json`;
-                document.body.appendChild(a);
-                a.click();
-                document.body.removeChild(a);
-                URL.revokeObjectURL(url);
-                setBackupNotice('Đã xuất file sao lưu JSON');
-                setTimeout(() => setBackupNotice(null), 2500);
-              }}
-              className="px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-700 flex items-center gap-1 cursor-pointer"
-            >
-              <Download className="w-3.5 h-3.5 text-[#E85627]" />
-              <span>Xuất JSON</span>
-            </button>
-
-            <label className="px-3 py-1.5 bg-slate-900 text-white rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer">
-              <Upload className="w-3.5 h-3.5 text-[#F79A2E]" />
-              <span>Nhập JSON</span>
-              <input
-                type="file"
-                accept="application/json"
-                className="hidden"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (!file) return;
-                  const reader = new FileReader();
-                  reader.onload = () => {
-                    try {
-                      const parsed = JSON.parse(String(reader.result));
-                      onImportFullBackup(parsed);
-                      setBackupNotice('Đã khôi phục dữ liệu thành công');
-                    } catch {
-                      setBackupNotice('File JSON không hợp lệ');
-                    }
-                    setTimeout(() => setBackupNotice(null), 2500);
-                  };
-                  reader.readAsText(file);
-                }}
-              />
-            </label>
-          </div>
-        </div>
 
         {backupNotice && (
           <div className="text-xs font-semibold text-[#C94218] bg-[#FFF3EE] border border-[#FAD4C5] rounded-lg px-3 py-2">

@@ -79,21 +79,6 @@ export interface DocItem {
   deletedAt?: number;
 }
 
-export interface QuickDropItem {
-  id: string;
-  kind: 'text' | 'image';
-  content: string; // text/url or compressed base64 dataURL
-  createdAt: string;
-}
-
-export interface AppNotification {
-  id: string;
-  title: string;
-  body?: string;
-  createdAt: string;
-  read: boolean;
-}
-
 export interface BrandProfile {
   name: string;
   avatarType: 'emoji' | 'text';
@@ -107,10 +92,7 @@ export interface HubData {
   tracks: MusicTrack[];
   quizzes: QuizDeck[];
   docs: DocItem[];
-  quickDrops: QuickDropItem[];
-  notifications: AppNotification[];
   pinHash: string | null;
-  soundEnabled: boolean;
   brand: BrandProfile;
 }
 
