@@ -15,7 +15,6 @@ export default defineConfig(() => {
         includeAssets: [
           'favicon.ico',
           'apple-touch-icon.png',
-          'icon.svg',
           'pwa-192x192.png',
           'pwa-512x512.png',
           'pwa-maskable-512x512.png',
@@ -24,7 +23,7 @@ export default defineConfig(() => {
           id: '/',
           lang: 'vi',
           name: 'Quản Lý Tài Chính Cá Nhân',
-          short_name: 'Tài Chính',
+          short_name: 'Hũ Tài Chính',
           description: 'Ứng dụng phân bổ ngân sách, chia quỹ thu nhập hàng tháng, lịch âm và kho cá nhân.',
           theme_color: '#E85627',
           background_color: '#FAF8F5',
@@ -54,7 +53,14 @@ export default defineConfig(() => {
         },
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
-          globIgnores: ['**/index-standalone.html'],
+          globIgnores: [
+            '**/index-standalone.html',
+            '**/assets/aistudio/image_68334061.png',
+            '**/assets/aistudio/image_0a9eedfe.png',
+            '**/assets/aistudio/image_d0029848.png',
+            '**/assets/aistudio/image_af9971b9.png',
+            '**/assets/aistudio/image_ffc33af4.png',
+          ],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,

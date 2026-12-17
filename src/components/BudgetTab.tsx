@@ -15,16 +15,22 @@ import {
   Calendar,
 } from 'lucide-react';
 import { BudgetEntry, BudgetSession } from '../types';
-import { STORAGE_KEYS } from '../constants';
 import {
   formatExactCurrencyVND,
   formatInputNumber,
   parseFormattedNumber,
 } from '../utils/formatters';
+import { compressImageFile } from '../utils/imageUtils';
+import {
+  loadInitialBudgetTickets,
+  persistBudgetTickets,
+} from '../utils/budgetStorage';
 import { DateTimePickerField } from './DateTimePickerField';
 
-const MAX_IMAGE_DIMENSION = 1000;
-const IMAGE_JPEG_QUALITY = 0.72;
+interface BudgetTabProps {
+  externalTickets?: BudgetSession[];
+  onTicketsChange?: (next: BudgetSession[]) => void;
+}
 
 function getTodayDateInput(): string {
   const now = new Date();
@@ -70,100 +76,13 @@ function formatSignedExactVND(amount: number): string {
   return formatExactCurrencyVND(amount);
 }
 
-function readFileAsDataURL(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ''));
-    reader.onerror = () => reject(new Error('Không thể đọc tệp ảnh'));
-    reader.readAsDataURL(file);
-  });
-}
-
-async function compressImageFile(file: File): Promise<string> {
-  const rawDataUrl = await readFileAsDataURL(file);
-  return new Promise((resolve) => {
-    const img = new Image();
-    img.onload = () => {
-      try {
-        let { width, height } = img;
-        if (width > MAX_IMAGE_DIMENSION || height > MAX_IMAGE_DIMENSION) {
-          if (width >= height) {
-            height = Math.round((height * MAX_IMAGE_DIMENSION) / width);
-            width = MAX_IMAGE_DIMENSION;
-          } else {
-            width = Math.round((width * MAX_IMAGE_DIMENSION) / height);
-            height = MAX_IMAGE_DIMENSION;
-          }
-        }
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          resolve(rawDataUrl);
-          return;
-        }
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, width, height);
-        ctx.drawImage(img, 0, 0, width, height);
-        const compressed = canvas.toDataURL('image/jpeg', IMAGE_JPEG_QUALITY);
-        resolve(compressed || rawDataUrl);
-      } catch {
-        resolve(rawDataUrl);
-      }
-    };
-    img.onerror = () => resolve(rawDataUrl);
-    img.src = rawDataUrl;
-  });
-}
-
-function persistTickets(list: BudgetSession[]): boolean {
-  try {
-    localStorage.setItem(STORAGE_KEYS.BUDGET_SESSIONS, JSON.stringify(list));
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function loadInitialTickets(): BudgetSession[] {
-  let list: BudgetSession[] = [];
-  try {
-    const raw = localStorage.getItem(STORAGE_KEYS.BUDGET_SESSIONS);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) list = parsed;
-    }
-  } catch {
-    // Fallback to empty list
-  }
-
-  // One-time migration if a previous unsaved draft existed in BUDGET_ACTIVE_SESSION
-  try {
-    const draftRaw = localStorage.getItem(STORAGE_KEYS.BUDGET_ACTIVE_SESSION);
-    if (draftRaw) {
-      const draft = JSON.parse(draftRaw) as BudgetSession;
-      if (
-        draft &&
-        typeof draft.id === 'string' &&
-        Array.isArray(draft.entries) &&
-        (draft.budgetAmount > 0 || draft.entries.length > 0) &&
-        !list.some((s) => s.id === draft.id)
-      ) {
-        list = [draft, ...list];
-        persistTickets(list);
-      }
-      localStorage.removeItem(STORAGE_KEYS.BUDGET_ACTIVE_SESSION);
-    }
-  } catch {
-    // Ignore migration errors
-  }
-
-  return list;
-}
-
-export const BudgetTab: React.FC = () => {
-  const [tickets, setTickets] = useState<BudgetSession[]>(() => loadInitialTickets());
+export const BudgetTab: React.FC<BudgetTabProps> = ({
+  externalTickets,
+  onTicketsChange,
+}) => {
+  const [tickets, setTickets] = useState<BudgetSession[]>(
+    () => externalTickets ?? loadInitialBudgetTickets()
+  );
   // Default view: saved tickets list (null = list, string = ticket detail)
   const [selectedTicketId, setSelectedTicketId] = useState<string | null>(null);
   const [storageError, setStorageError] = useState<string | null>(null);
@@ -211,6 +130,16 @@ export const BudgetTab: React.FC = () => {
   const ticketsRef = useRef(tickets);
   ticketsRef.current = tickets;
 
+  useEffect(() => {
+    if (externalTickets && externalTickets !== ticketsRef.current) {
+      ticketsRef.current = externalTickets;
+      setTickets(externalTickets);
+      setSelectedTicketId((prev) =>
+        prev && !externalTickets.some((t) => t.id === prev) ? null : prev
+      );
+    }
+  }, [externalTickets]);
+
   const showStorageError = (msg: string) => {
     setStorageError(msg);
     window.setTimeout(() => {
@@ -220,12 +149,13 @@ export const BudgetTab: React.FC = () => {
 
   const commitTickets = (updater: (prev: BudgetSession[]) => BudgetSession[]): boolean => {
     const next = updater(ticketsRef.current);
-    if (!persistTickets(next)) {
+    if (!persistBudgetTickets(next)) {
       showStorageError('Bộ nhớ đầy, hãy xóa bớt ảnh cũ.');
       return false;
     }
     ticketsRef.current = next;
     setTickets(next);
+    onTicketsChange?.(next);
     return true;
   };
 

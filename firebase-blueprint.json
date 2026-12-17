@@ -1,0 +1,408 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user profile, brand settings, PIN hash, and default fund allocation rules.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User display name shown in Settings.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "User email address (private, owner-only).",
+          "minLength": 0,
+          "maxLength": 160
+        },
+        "photoUrl": {
+          "type": "string",
+          "description": "HTTPS avatar URL (from Google account). No base64 blobs.",
+          "minLength": 0,
+          "maxLength": 1024
+        },
+        "brandName": {
+          "type": "string",
+          "description": "Customizable app header title.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "brandEmoji": {
+          "type": "string",
+          "description": "Optional emoji icon for app header when emoji mode is selected.",
+          "minLength": 0,
+          "maxLength": 8
+        },
+        "brandAvatarMode": {
+          "type": "string",
+          "enum": ["logo", "emoji"],
+          "description": "Whether the app header displays the official app logo or an emoji."
+        },
+        "pinHash": {
+          "type": "string",
+          "description": "4-digit PIN for locking private notes (empty string when disabled).",
+          "minLength": 0,
+          "maxLength": 16
+        },
+        "houseRent": {
+          "type": "number",
+          "description": "Fixed monthly house rent amount in VND."
+        },
+        "houseRentStorage": {
+          "type": "string",
+          "description": "Storage account/wallet for house rent.",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "funds": {
+          "type": "array",
+          "description": "Bounded list (max 20) of fund allocation rule objects."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "displayName",
+        "email",
+        "photoUrl",
+        "brandName",
+        "brandEmoji",
+        "brandAvatarMode",
+        "pinHash",
+        "houseRent",
+        "houseRentStorage",
+        "funds",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AllocationRecord": {
+      "title": "AllocationRecord",
+      "description": "A saved income allocation history record.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "recordTimestamp": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "formattedDate": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "totalIncome": { "type": "number" },
+        "houseRent": { "type": "number" },
+        "houseRentStorage": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "remainingIncome": { "type": "number" },
+        "allocations": {
+          "type": "array",
+          "description": "Bounded list (max 20) of allocated fund results."
+        },
+        "quickTransferTotal": { "type": "number" },
+        "note": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "recordTimestamp",
+        "formattedDate",
+        "totalIncome",
+        "houseRent",
+        "houseRentStorage",
+        "remainingIncome",
+        "allocations",
+        "quickTransferTotal",
+        "note",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BudgetSession": {
+      "title": "BudgetSession",
+      "description": "A budget spending ticket without base64 image blobs (images remain local).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": { "type": "string", "minLength": 0, "maxLength": 160 },
+        "sessionDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "budgetAmount": { "type": "number" },
+        "entries": {
+          "type": "array",
+          "description": "Bounded list (max 300) of expense entry objects."
+        },
+        "clientCreatedAt": { "type": "string", "minLength": 0, "maxLength": 64 },
+        "clientUpdatedAt": { "type": "string", "minLength": 0, "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "sessionDate",
+        "budgetAmount",
+        "entries",
+        "clientCreatedAt",
+        "clientUpdatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "NoteItem": {
+      "title": "NoteItem",
+      "description": "A personal note or checklist item in Kho ca nhan.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": { "type": "string", "minLength": 0, "maxLength": 200 },
+        "type": { "type": "string", "enum": ["note", "checklist"] },
+        "content": { "type": "string", "minLength": 0, "maxLength": 10000 },
+        "checklist": {
+          "type": "array",
+          "description": "Bounded list (max 200) of checklist row objects."
+        },
+        "color": { "type": "string", "enum": ["default", "red", "amber", "sky"] },
+        "pinned": { "type": "boolean" },
+        "locked": { "type": "boolean" },
+        "clientCreatedAt": { "type": "string", "minLength": 0, "maxLength": 64 },
+        "clientUpdatedAt": { "type": "string", "minLength": 0, "maxLength": 64 },
+        "deletedAt": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "type",
+        "content",
+        "checklist",
+        "color",
+        "pinned",
+        "locked",
+        "clientCreatedAt",
+        "clientUpdatedAt",
+        "deletedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DeadlineItem": {
+      "title": "DeadlineItem",
+      "description": "A countdown deadline item.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "subject": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "dueDate": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "completed": { "type": "boolean" },
+        "clientCreatedAt": { "type": "string", "minLength": 0, "maxLength": 64 },
+        "deletedAt": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "subject",
+        "dueDate",
+        "completed",
+        "clientCreatedAt",
+        "deletedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CalendarEventItem": {
+      "title": "CalendarEventItem",
+      "description": "A personal calendar countdown or countup event.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "mode": { "type": "string", "enum": ["countdown", "countup"] },
+        "repeatYearly": { "type": "boolean" },
+        "note": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "icon": { "type": "string", "minLength": 0, "maxLength": 16 },
+        "clientCreatedAt": { "type": "string", "minLength": 0, "maxLength": 64 },
+        "deletedAt": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "date",
+        "mode",
+        "repeatYearly",
+        "note",
+        "icon",
+        "clientCreatedAt",
+        "deletedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ReminderItem": {
+      "title": "ReminderItem",
+      "description": "A scheduled reminder with repeat and lead-time settings.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "note": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "remindAt": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "leadMinutes": { "type": "number" },
+        "repeat": { "type": "string", "enum": ["none", "weekly", "monthly", "yearly"] },
+        "enabled": { "type": "boolean" },
+        "lastNotifiedFor": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "clientCreatedAt": { "type": "string", "minLength": 0, "maxLength": 64 },
+        "deletedAt": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "note",
+        "remindAt",
+        "leadMinutes",
+        "repeat",
+        "enabled",
+        "lastNotifiedFor",
+        "clientCreatedAt",
+        "deletedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DocItem": {
+      "title": "DocItem",
+      "description": "A saved document link in Kho ca nhan.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "url": { "type": "string", "minLength": 1, "maxLength": 2048 },
+        "category": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "sourceName": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "clientCreatedAt": { "type": "string", "minLength": 0, "maxLength": 64 },
+        "deletedAt": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "url",
+        "category",
+        "sourceName",
+        "clientCreatedAt",
+        "deletedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only user profile and settings document."
+    },
+    "/users/{userId}/allocationRecords/{recordId}": {
+      "schema": { "$ref": "#/entities/AllocationRecord" },
+      "description": "Owner-only saved income allocation history records."
+    },
+    "/users/{userId}/budgetSessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/BudgetSession" },
+      "description": "Owner-only budget spending tickets (images kept locally)."
+    },
+    "/users/{userId}/notes/{noteId}": {
+      "schema": { "$ref": "#/entities/NoteItem" },
+      "description": "Owner-only notes and checklists."
+    },
+    "/users/{userId}/deadlines/{deadlineId}": {
+      "schema": { "$ref": "#/entities/DeadlineItem" },
+      "description": "Owner-only deadlines."
+    },
+    "/users/{userId}/events/{eventId}": {
+      "schema": { "$ref": "#/entities/CalendarEventItem" },
+      "description": "Owner-only personal calendar events."
+    },
+    "/users/{userId}/reminders/{reminderId}": {
+      "schema": { "$ref": "#/entities/ReminderItem" },
+      "description": "Owner-only scheduled reminders."
+    },
+    "/users/{userId}/docs/{docId}": {
+      "schema": { "$ref": "#/entities/DocItem" },
+      "description": "Owner-only saved document bookmarks."
+    }
+  }
+}

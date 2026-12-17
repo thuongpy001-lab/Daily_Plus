@@ -3,8 +3,10 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
+import { onAuthStateChanged, User } from 'firebase/auth';
+import { AlertTriangle, X } from 'lucide-react';
 import { Header, ActiveTab } from './components/Header';
 import { BottomNav } from './components/BottomNav';
 import { AllocateTab } from './components/AllocateTab';
@@ -12,10 +14,22 @@ import { HistoryTab } from './components/HistoryTab';
 import { BudgetTab } from './components/BudgetTab';
 import { SettingsTab } from './components/SettingsTab';
 import { PersonalHubTab } from './components/hub/PersonalHubTab';
-import { AppSettings, AllocationRecord } from './types';
+import { LoginScreen } from './components/LoginScreen';
+import { AppSettings, AllocationRecord, BudgetSession, FundRule } from './types';
 import { HubData } from './types/hub';
-import { DEFAULT_SETTINGS, STORAGE_KEYS } from './constants';
-import { loadHubData, saveHubData } from './utils/hubStorage';
+import { APP_LOGO_URL, DEFAULT_SETTINGS, STORAGE_KEYS } from './constants';
+import {
+  DEFAULT_HUB_DATA,
+  HUB_STORAGE_KEY,
+  loadHubData,
+  saveHubData,
+} from './utils/hubStorage';
+import {
+  attachLocalBudgetImages,
+  loadInitialBudgetTickets,
+  persistBudgetTickets,
+} from './utils/budgetStorage';
+import { safeGetLocalStorage, safeSetLocalStorage } from './utils/imageUtils';
 import {
   REPEAT_LABELS,
   advanceRemindAt,
@@ -24,10 +38,701 @@ import {
   getTriggerTimestamp,
   sendLockScreenNotification,
 } from './utils/reminders';
+import {
+  auth,
+  FIREBASE_CONSOLE_UPGRADE_URL,
+  isQuotaExceededError,
+  signInWithGoogle,
+  signOutUser,
+} from './firebase';
+import {
+  allocationRecordsCodec,
+  budgetSessionsCodec,
+  CloudUserProfile,
+  CollectionCodec,
+  deadlinesCodec,
+  docsCodec,
+  ensureAndLoadUserProfile,
+  eventsCodec,
+  fetchUserCollection,
+  notesCodec,
+  remindersCodec,
+  sanitizeId,
+  serializeUserProfile,
+  subscribeUserCollection,
+  subscribeUserProfile,
+  syncCollectionDiff,
+  updateUserProfileDoc,
+  uploadMissingCollectionItems,
+} from './utils/cloudSync';
+
+function loadInitialSettings(): AppSettings {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEYS.SETTINGS);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (parsed && typeof parsed.houseRent === 'number' && Array.isArray(parsed.funds)) {
+        const hasIncidentals = parsed.funds.some((f: FundRule) => f.id === 'incidentals');
+        const mergedFunds: FundRule[] = [];
+        parsed.funds.forEach((f: FundRule) => {
+          const def = DEFAULT_SETTINGS.funds.find((df) => df.id === f.id);
+          let storage = f.storageLocation || def?.storageLocation || 'Khác';
+          if (f.id === 'parents' && storage === 'MoMo') {
+            storage = 'MoMo (Bố mẹ)';
+          }
+          if (f.id === 'savings' && storage === 'MoMo') {
+            storage = 'MoMo (Tích lũy)';
+          }
+
+          if (!hasIncidentals && f.id === 'entertainment') {
+            const pct = Number(f.percentage) || 0;
+            const firstHalf = Math.ceil(pct / 2);
+            const secondHalf = pct - firstHalf;
+            const incDef = DEFAULT_SETTINGS.funds.find((df) => df.id === 'incidentals')!;
+            mergedFunds.push({
+              ...f,
+              name: f.name === 'Vui chơi / phát sinh' ? 'Vui chơi' : f.name,
+              description: def?.description || f.description,
+              percentage: firstHalf,
+              isQuickTransferTarget: false,
+              storageLocation: storage,
+            });
+            mergedFunds.push({
+              ...incDef,
+              percentage: secondHalf,
+              storageLocation: storage,
+              isQuickTransferTarget: false,
+            });
+          } else {
+            mergedFunds.push({
+              ...f,
+              isQuickTransferTarget: false,
+              storageLocation: storage,
+            });
+          }
+        });
+        return {
+          ...parsed,
+          houseRentStorage: parsed.houseRentStorage || DEFAULT_SETTINGS.houseRentStorage || 'SHB',
+          funds: mergedFunds,
+        };
+      }
+    }
+  } catch {
+    // Fallback
+  }
+  return DEFAULT_SETTINGS;
+}
+
+function loadInitialRecords(): AllocationRecord[] {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEYS.HISTORY);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (Array.isArray(parsed)) {
+        return parsed;
+      }
+    }
+  } catch {
+    // Fallback
+  }
+  return [];
+}
+
+function mapsEqual(a: Map<string, string> | undefined, b: Map<string, string>): boolean {
+  if (!a || a.size !== b.size) return false;
+  for (const [k, v] of b.entries()) {
+    if (a.get(k) !== v) return false;
+  }
+  return true;
+}
+
+function hasCollectionDiff<T extends { id: string }>(
+  codec: CollectionCodec<T>,
+  items: T[],
+  syncedMap: Map<string, string> | undefined
+): boolean {
+  if (!syncedMap) return items.length > 0;
+  const seen = new Set<string>();
+  for (const item of items.slice(0, 200)) {
+    const id = sanitizeId(item.id);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const serialized = JSON.stringify(codec.serialize(item).mutable);
+    if (syncedMap.get(id) !== serialized) return true;
+  }
+  return seen.size !== syncedMap.size;
+}
+
+function mergeRemoteAndLocal<T extends { id: string }>(remote: T[], local: T[]): T[] {
+  const byId = new Map<string, T>();
+  for (const item of remote) {
+    byId.set(sanitizeId(item.id), item);
+  }
+  for (const item of local) {
+    const id = sanitizeId(item.id);
+    if (!byId.has(id)) {
+      byId.set(id, { ...item, id });
+    }
+  }
+  return Array.from(byId.values());
+}
+
+function sortRecords(list: AllocationRecord[]): AllocationRecord[] {
+  return [...list].sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''));
+}
+
+function sortByUpdatedDesc<T extends { updatedAt?: string; createdAt?: string }>(list: T[]): T[] {
+  return [...list].sort((a, b) =>
+    (b.updatedAt || b.createdAt || '').localeCompare(a.updatedAt || a.createdAt || '')
+  );
+}
+
+function sortByCreatedDesc<T extends { createdAt?: string }>(list: T[]): T[] {
+  return [...list].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+}
+
+function mapAuthErrorToVietnamese(error: unknown): string | null {
+  const code = (error as { code?: string } | null)?.code || '';
+  if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+    return null;
+  }
+  if (code === 'auth/popup-blocked') {
+    return 'Trình duyệt đang chặn cửa sổ đăng nhập. Vui lòng cho phép popup rồi thử lại.';
+  }
+  if (code === 'auth/network-request-failed') {
+    return 'Không có kết nối mạng. Vui lòng kiểm tra internet rồi thử lại.';
+  }
+  if (code === 'auth/unauthorized-domain') {
+    return 'Tên miền hiện tại chưa được cấp phép đăng nhập Google.';
+  }
+  return 'Không thể đăng nhập bằng Google. Vui lòng thử lại.';
+}
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('allocate');
   const [isHistoryExpandedView, setIsHistoryExpandedView] = useState(false);
+
+  // Auth & gate state
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState<boolean>(
+    () => typeof window !== 'undefined' && window.location.protocol === 'file:'
+  );
+  const [isGuest, setIsGuest] = useState<boolean>(() => {
+    if (typeof window !== 'undefined' && window.location.protocol === 'file:') return true;
+    return safeGetLocalStorage(STORAGE_KEYS.GUEST_MODE) === '1';
+  });
+  const [isSigningIn, setIsSigningIn] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [quotaExceeded, setQuotaExceeded] = useState(false);
+  const [quotaBannerDismissed, setQuotaBannerDismissed] = useState(false);
+
+  // Local appearance & profile state
+  const [loginBgUrl, setLoginBgUrl] = useState<string>(() =>
+    safeGetLocalStorage(STORAGE_KEYS.LOGIN_BG)
+  );
+  const [customAvatarUrl, setCustomAvatarUrl] = useState<string>(() =>
+    safeGetLocalStorage(STORAGE_KEYS.USER_AVATAR)
+  );
+  const [displayName, setDisplayName] = useState<string>(() =>
+    safeGetLocalStorage(STORAGE_KEYS.USER_DISPLAY_NAME)
+  );
+
+  // App data state
+  const [settings, setSettings] = useState<AppSettings>(() => loadInitialSettings());
+  const [records, setRecords] = useState<AllocationRecord[]>(() => loadInitialRecords());
+  const [budgetSessions, setBudgetSessions] = useState<BudgetSession[]>(() =>
+    loadInitialBudgetTickets()
+  );
+  const [hubData, setHubData] = useState<HubData>(() => loadHubData());
+
+  // Fresh refs for sync callbacks
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+  const recordsRef = useRef(records);
+  recordsRef.current = records;
+  const budgetSessionsRef = useRef(budgetSessions);
+  budgetSessionsRef.current = budgetSessions;
+  const hubDataRef = useRef(hubData);
+  hubDataRef.current = hubData;
+  const displayNameRef = useRef(displayName);
+  displayNameRef.current = displayName;
+  const authUserRef = useRef(authUser);
+  authUserRef.current = authUser;
+  const remindersRef = useRef(hubData.reminders);
+  remindersRef.current = hubData.reminders;
+
+  // Echo-write prevention & debounce tracking
+  const syncReadyUidRef = useRef<string | null>(null);
+  const syncedProfileRef = useRef<string | null>(null);
+  const syncedMapsRef = useRef<Record<string, Map<string, string>>>({});
+  const syncTimersRef = useRef<Record<string, number>>({});
+  const activeWritesRef = useRef(0);
+
+  const clearAllSyncTimers = useCallback(() => {
+    for (const key of Object.keys(syncTimersRef.current)) {
+      window.clearTimeout(syncTimersRef.current[key]);
+    }
+    syncTimersRef.current = {};
+  }, []);
+
+  const handleQuotaHit = useCallback(() => {
+    setQuotaExceeded(true);
+    setQuotaBannerDismissed(false);
+    setIsSyncing(false);
+  }, []);
+
+  // Listen to Firebase Auth state (persists automatically across reloads until sign-out)
+  useEffect(() => {
+    if (typeof window !== 'undefined' && window.location.protocol === 'file:') {
+      return;
+    }
+    const unsub = onAuthStateChanged(auth, (user) => {
+      setAuthUser(user);
+      setAuthReady(true);
+      if (user) {
+        setIsGuest(false);
+        safeSetLocalStorage(STORAGE_KEYS.GUEST_MODE, '');
+        setAuthError(null);
+      }
+    });
+    return () => unsub();
+  }, []);
+
+  // Bootstrap & subscribe to Firestore when signed in with verified Google account
+  useEffect(() => {
+    const uid = authUser?.uid;
+    const emailVerified = authUser?.emailVerified;
+
+    syncReadyUidRef.current = null;
+    clearAllSyncTimers();
+
+    if (!uid || !authUser) {
+      setIsSyncing(false);
+      return;
+    }
+
+    if (!emailVerified) {
+      setAuthError('Tài khoản Google chưa xác minh email nên dữ liệu tạm thời chỉ lưu trên máy.');
+      setIsSyncing(false);
+      return;
+    }
+
+    let cancelled = false;
+    const unsubscribers: Array<() => void> = [];
+
+    const applyRemoteProfile = (profile: CloudUserProfile) => {
+      setSettings(profile.settings);
+      safeSetLocalStorage(STORAGE_KEYS.SETTINGS, JSON.stringify(profile.settings));
+
+      setHubData((prev) => {
+        const next: HubData = {
+          ...prev,
+          brand: profile.brand,
+          pinHash: profile.pinHash,
+        };
+        saveHubData(next);
+        return next;
+      });
+
+      setDisplayName(profile.displayName);
+      safeSetLocalStorage(STORAGE_KEYS.USER_DISPLAY_NAME, profile.displayName);
+    };
+
+    const handleSnapshotError = (error: unknown) => {
+      if (isQuotaExceededError(error)) {
+        handleQuotaHit();
+      }
+    };
+
+    const bootstrap = async () => {
+      setIsSyncing(true);
+      try {
+        const initialProfile: CloudUserProfile = {
+          displayName: displayNameRef.current || authUser.displayName || 'Người dùng',
+          email: authUser.email || '',
+          photoUrl: authUser.photoURL || '',
+          brand: hubDataRef.current.brand,
+          pinHash: hubDataRef.current.pinHash,
+          settings: settingsRef.current,
+        };
+
+        // Always create/load parent /users/{uid} BEFORE reading any subcollection
+        const { profile, serialized, isNewUser } = await ensureAndLoadUserProfile(
+          uid,
+          initialProfile
+        );
+        if (cancelled) return;
+
+        syncedProfileRef.current = serialized;
+        if (isNewUser) {
+          if (!displayNameRef.current && profile.displayName) {
+            setDisplayName(profile.displayName);
+            safeSetLocalStorage(STORAGE_KEYS.USER_DISPLAY_NAME, profile.displayName);
+          }
+        } else {
+          applyRemoteProfile(profile);
+        }
+
+        // Load all 7 subcollections deterministically before attaching outgoing sync
+        const [
+          recRes,
+          budgetRes,
+          notesRes,
+          deadlinesRes,
+          eventsRes,
+          remindersRes,
+          docsRes,
+        ] = await Promise.all([
+          fetchUserCollection(uid, allocationRecordsCodec),
+          fetchUserCollection(uid, budgetSessionsCodec),
+          fetchUserCollection(uid, notesCodec),
+          fetchUserCollection(uid, deadlinesCodec),
+          fetchUserCollection(uid, eventsCodec),
+          fetchUserCollection(uid, remindersCodec),
+          fetchUserCollection(uid, docsCodec),
+        ]);
+        if (cancelled) return;
+
+        syncedMapsRef.current = {
+          allocationRecords: recRes.syncedMap,
+          budgetSessions: budgetRes.syncedMap,
+          notes: notesRes.syncedMap,
+          deadlines: deadlinesRes.syncedMap,
+          events: eventsRes.syncedMap,
+          reminders: remindersRes.syncedMap,
+          docs: docsRes.syncedMap,
+        };
+
+        // Upload any local-only records (new user migration or guest-to-Google upgrade)
+        await Promise.all([
+          uploadMissingCollectionItems(
+            uid,
+            allocationRecordsCodec,
+            recordsRef.current,
+            recRes.syncedMap,
+            handleQuotaHit
+          ),
+          uploadMissingCollectionItems(
+            uid,
+            budgetSessionsCodec,
+            budgetSessionsRef.current,
+            budgetRes.syncedMap,
+            handleQuotaHit
+          ),
+          uploadMissingCollectionItems(
+            uid,
+            notesCodec,
+            hubDataRef.current.notes,
+            notesRes.syncedMap,
+            handleQuotaHit
+          ),
+          uploadMissingCollectionItems(
+            uid,
+            deadlinesCodec,
+            hubDataRef.current.deadlines,
+            deadlinesRes.syncedMap,
+            handleQuotaHit
+          ),
+          uploadMissingCollectionItems(
+            uid,
+            eventsCodec,
+            hubDataRef.current.events,
+            eventsRes.syncedMap,
+            handleQuotaHit
+          ),
+          uploadMissingCollectionItems(
+            uid,
+            remindersCodec,
+            hubDataRef.current.reminders,
+            remindersRes.syncedMap,
+            handleQuotaHit
+          ),
+          uploadMissingCollectionItems(
+            uid,
+            docsCodec,
+            hubDataRef.current.docs,
+            docsRes.syncedMap,
+            handleQuotaHit
+          ),
+        ]);
+        if (cancelled) return;
+
+        const mergedRecords = sortRecords(
+          mergeRemoteAndLocal(recRes.items, recordsRef.current)
+        );
+        const mergedBudgets = attachLocalBudgetImages(
+          sortByUpdatedDesc(mergeRemoteAndLocal(budgetRes.items, budgetSessionsRef.current))
+        );
+        const mergedHub: HubData = {
+          ...hubDataRef.current,
+          brand: isNewUser ? hubDataRef.current.brand : profile.brand,
+          pinHash: isNewUser ? hubDataRef.current.pinHash : profile.pinHash,
+          notes: sortByUpdatedDesc(mergeRemoteAndLocal(notesRes.items, hubDataRef.current.notes)),
+          deadlines: sortByCreatedDesc(
+            mergeRemoteAndLocal(deadlinesRes.items, hubDataRef.current.deadlines)
+          ),
+          events: sortByCreatedDesc(
+            mergeRemoteAndLocal(eventsRes.items, hubDataRef.current.events)
+          ),
+          reminders: sortByCreatedDesc(
+            mergeRemoteAndLocal(remindersRes.items, hubDataRef.current.reminders)
+          ),
+          docs: sortByCreatedDesc(mergeRemoteAndLocal(docsRes.items, hubDataRef.current.docs)),
+        };
+
+        setRecords(mergedRecords);
+        safeSetLocalStorage(STORAGE_KEYS.HISTORY, JSON.stringify(mergedRecords));
+
+        setBudgetSessions(mergedBudgets);
+        persistBudgetTickets(mergedBudgets, true);
+
+        setHubData(mergedHub);
+        saveHubData(mergedHub);
+
+        // Attach real-time listeners (read-only; never write inside callbacks)
+        unsubscribers.push(
+          subscribeUserProfile(
+            uid,
+            (nextProfile, nextSerialized) => {
+              if (cancelled || nextSerialized === syncedProfileRef.current) return;
+              syncedProfileRef.current = nextSerialized;
+              applyRemoteProfile(nextProfile);
+            },
+            handleSnapshotError
+          ),
+          subscribeUserCollection(
+            uid,
+            allocationRecordsCodec,
+            (items, nextMap) => {
+              if (cancelled || mapsEqual(syncedMapsRef.current.allocationRecords, nextMap)) return;
+              syncedMapsRef.current.allocationRecords = nextMap;
+              const sorted = sortRecords(items);
+              setRecords(sorted);
+              safeSetLocalStorage(STORAGE_KEYS.HISTORY, JSON.stringify(sorted));
+            },
+            handleSnapshotError
+          ),
+          subscribeUserCollection(
+            uid,
+            budgetSessionsCodec,
+            (items, nextMap) => {
+              if (cancelled || mapsEqual(syncedMapsRef.current.budgetSessions, nextMap)) return;
+              syncedMapsRef.current.budgetSessions = nextMap;
+              const withImages = attachLocalBudgetImages(sortByUpdatedDesc(items));
+              setBudgetSessions(withImages);
+              persistBudgetTickets(withImages, true);
+            },
+            handleSnapshotError
+          ),
+          subscribeUserCollection(
+            uid,
+            notesCodec,
+            (items, nextMap) => {
+              if (cancelled || mapsEqual(syncedMapsRef.current.notes, nextMap)) return;
+              syncedMapsRef.current.notes = nextMap;
+              const sorted = sortByUpdatedDesc(items);
+              setHubData((prev) => {
+                const next = { ...prev, notes: sorted };
+                saveHubData(next);
+                return next;
+              });
+            },
+            handleSnapshotError
+          ),
+          subscribeUserCollection(
+            uid,
+            deadlinesCodec,
+            (items, nextMap) => {
+              if (cancelled || mapsEqual(syncedMapsRef.current.deadlines, nextMap)) return;
+              syncedMapsRef.current.deadlines = nextMap;
+              const sorted = sortByCreatedDesc(items);
+              setHubData((prev) => {
+                const next = { ...prev, deadlines: sorted };
+                saveHubData(next);
+                return next;
+              });
+            },
+            handleSnapshotError
+          ),
+          subscribeUserCollection(
+            uid,
+            eventsCodec,
+            (items, nextMap) => {
+              if (cancelled || mapsEqual(syncedMapsRef.current.events, nextMap)) return;
+              syncedMapsRef.current.events = nextMap;
+              const sorted = sortByCreatedDesc(items);
+              setHubData((prev) => {
+                const next = { ...prev, events: sorted };
+                saveHubData(next);
+                return next;
+              });
+            },
+            handleSnapshotError
+          ),
+          subscribeUserCollection(
+            uid,
+            remindersCodec,
+            (items, nextMap) => {
+              if (cancelled || mapsEqual(syncedMapsRef.current.reminders, nextMap)) return;
+              syncedMapsRef.current.reminders = nextMap;
+              const sorted = sortByCreatedDesc(items);
+              setHubData((prev) => {
+                const next = { ...prev, reminders: sorted };
+                saveHubData(next);
+                return next;
+              });
+            },
+            handleSnapshotError
+          ),
+          subscribeUserCollection(
+            uid,
+            docsCodec,
+            (items, nextMap) => {
+              if (cancelled || mapsEqual(syncedMapsRef.current.docs, nextMap)) return;
+              syncedMapsRef.current.docs = nextMap;
+              const sorted = sortByCreatedDesc(items);
+              setHubData((prev) => {
+                const next = { ...prev, docs: sorted };
+                saveHubData(next);
+                return next;
+              });
+            },
+            handleSnapshotError
+          )
+        );
+
+        syncReadyUidRef.current = uid;
+      } catch (error) {
+        if (!cancelled) {
+          if (isQuotaExceededError(error)) {
+            handleQuotaHit();
+          } else {
+            console.error('Cloud sync bootstrap failed:', error);
+          }
+        }
+      } finally {
+        if (!cancelled) {
+          setIsSyncing(false);
+        }
+      }
+    };
+
+    void bootstrap();
+
+    return () => {
+      cancelled = true;
+      syncReadyUidRef.current = null;
+      clearAllSyncTimers();
+      for (const unsub of unsubscribers) {
+        try {
+          unsub();
+        } catch {
+          // Ignore cleanup errors
+        }
+      }
+      setIsSyncing(false);
+    };
+  }, [authUser, clearAllSyncTimers, handleQuotaHit]);
+
+  // Helper to run debounced outgoing diff sync for a subcollection
+  const scheduleCollectionSync = useCallback(
+    <T extends { id: string }>(codec: CollectionCodec<T>, items: T[]) => {
+      const uid = authUserRef.current?.uid;
+      if (!uid || syncReadyUidRef.current !== uid || quotaExceeded) return;
+      const syncedMap = syncedMapsRef.current[codec.name];
+      if (!hasCollectionDiff(codec, items, syncedMap)) return;
+
+      const prevTimer = syncTimersRef.current[codec.name];
+      if (prevTimer) window.clearTimeout(prevTimer);
+
+      syncTimersRef.current[codec.name] = window.setTimeout(() => {
+        delete syncTimersRef.current[codec.name];
+        if (syncReadyUidRef.current !== uid) return;
+        const targetMap = syncedMapsRef.current[codec.name] || new Map<string, string>();
+        syncedMapsRef.current[codec.name] = targetMap;
+        activeWritesRef.current += 1;
+        setIsSyncing(true);
+        void syncCollectionDiff(uid, codec, items, targetMap, handleQuotaHit).finally(() => {
+          activeWritesRef.current = Math.max(0, activeWritesRef.current - 1);
+          if (activeWritesRef.current === 0) setIsSyncing(false);
+        });
+      }, 450);
+    },
+    [handleQuotaHit, quotaExceeded]
+  );
+
+  // Outgoing profile sync
+  useEffect(() => {
+    const uid = authUser?.uid;
+    if (!uid || syncReadyUidRef.current !== uid || quotaExceeded) return;
+
+    const nextProfile: CloudUserProfile = {
+      displayName: displayName || authUser.displayName || 'Người dùng',
+      email: authUser.email || '',
+      photoUrl: authUser.photoURL || '',
+      brand: hubData.brand,
+      pinHash: hubData.pinHash,
+      settings,
+    };
+    const serialized = JSON.stringify(serializeUserProfile(nextProfile));
+    if (serialized === syncedProfileRef.current) return;
+
+    const prevTimer = syncTimersRef.current.profile;
+    if (prevTimer) window.clearTimeout(prevTimer);
+
+    syncTimersRef.current.profile = window.setTimeout(() => {
+      delete syncTimersRef.current.profile;
+      if (syncReadyUidRef.current !== uid) return;
+      activeWritesRef.current += 1;
+      setIsSyncing(true);
+      void updateUserProfileDoc(uid, nextProfile)
+        .then((savedSerialized) => {
+          syncedProfileRef.current = savedSerialized;
+        })
+        .catch((error) => {
+          if (isQuotaExceededError(error)) {
+            handleQuotaHit();
+          } else {
+            console.error('Profile sync failed:', error);
+          }
+        })
+        .finally(() => {
+          activeWritesRef.current = Math.max(0, activeWritesRef.current - 1);
+          if (activeWritesRef.current === 0) setIsSyncing(false);
+        });
+    }, 400);
+  }, [authUser, displayName, handleQuotaHit, hubData.brand, hubData.pinHash, quotaExceeded, settings]);
+
+  // Outgoing subcollection sync effects
+  useEffect(() => {
+    scheduleCollectionSync(allocationRecordsCodec, records);
+  }, [records, scheduleCollectionSync]);
+
+  useEffect(() => {
+    scheduleCollectionSync(budgetSessionsCodec, budgetSessions);
+  }, [budgetSessions, scheduleCollectionSync]);
+
+  useEffect(() => {
+    scheduleCollectionSync(notesCodec, hubData.notes);
+  }, [hubData.notes, scheduleCollectionSync]);
+
+  useEffect(() => {
+    scheduleCollectionSync(deadlinesCodec, hubData.deadlines);
+  }, [hubData.deadlines, scheduleCollectionSync]);
+
+  useEffect(() => {
+    scheduleCollectionSync(eventsCodec, hubData.events);
+  }, [hubData.events, scheduleCollectionSync]);
+
+  useEffect(() => {
+    scheduleCollectionSync(remindersCodec, hubData.reminders);
+  }, [hubData.reminders, scheduleCollectionSync]);
+
+  useEffect(() => {
+    scheduleCollectionSync(docsCodec, hubData.docs);
+  }, [hubData.docs, scheduleCollectionSync]);
 
   const handleSelectTab = (tab: ActiveTab) => {
     setActiveTab(tab);
@@ -37,97 +742,18 @@ export default function App() {
     }
   };
 
-  // Load Finance settings from localStorage
-  const [settings, setSettings] = useState<AppSettings>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEYS.SETTINGS);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (parsed && typeof parsed.houseRent === 'number' && Array.isArray(parsed.funds)) {
-          const hasIncidentals = parsed.funds.some((f: any) => f.id === 'incidentals');
-          const mergedFunds: any[] = [];
-          parsed.funds.forEach((f: any) => {
-            const def = DEFAULT_SETTINGS.funds.find((df) => df.id === f.id);
-            let storage = f.storageLocation || def?.storageLocation || 'Khác';
-            if (f.id === 'parents' && storage === 'MoMo') {
-              storage = 'MoMo (Bố mẹ)';
-            }
-            if (f.id === 'savings' && storage === 'MoMo') {
-              storage = 'MoMo (Tích lũy)';
-            }
-
-            if (!hasIncidentals && f.id === 'entertainment') {
-              const pct = Number(f.percentage) || 0;
-              const firstHalf = Math.ceil(pct / 2);
-              const secondHalf = pct - firstHalf;
-              const incDef = DEFAULT_SETTINGS.funds.find((df) => df.id === 'incidentals')!;
-              mergedFunds.push({
-                ...f,
-                name: f.name === 'Vui chơi / phát sinh' ? 'Vui chơi' : f.name,
-                description: def?.description || f.description,
-                percentage: firstHalf,
-                isQuickTransferTarget: false,
-                storageLocation: storage,
-              });
-              mergedFunds.push({
-                ...incDef,
-                percentage: secondHalf,
-                storageLocation: storage,
-                isQuickTransferTarget: false,
-              });
-            } else {
-              mergedFunds.push({
-                ...f,
-                isQuickTransferTarget: false,
-                storageLocation: storage,
-              });
-            }
-          });
-          return {
-            ...parsed,
-            houseRentStorage: parsed.houseRentStorage || DEFAULT_SETTINGS.houseRentStorage || 'SHB',
-            funds: mergedFunds,
-          };
-        }
-      }
-    } catch {
-      // Fallback
-    }
-    return DEFAULT_SETTINGS;
-  });
-
-  // Load Finance history from localStorage
-  const [records, setRecords] = useState<AllocationRecord[]>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEYS.HISTORY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) {
-          return parsed;
-        }
-      }
-    } catch {
-      // Fallback
-    }
-    return [];
-  });
-
-  // Load Kho Cá Nhân data
-  const [hubData, setHubData] = useState<HubData>(() => loadHubData());
-
-  const updateHubData = (updater: (prev: HubData) => HubData) => {
+  const updateHubData = useCallback((updater: (prev: HubData) => HubData) => {
     setHubData((prev) => {
       const next = updater(prev);
       saveHubData(next);
       return next;
     });
-  };
-
-  const remindersRef = useRef(hubData.reminders);
-  remindersRef.current = hubData.reminders;
+  }, []);
 
   // Global reminder scheduler: fires lock-screen notification near target time & advances repeats
   useEffect(() => {
+    if (!authUser && !isGuest) return;
+
     const checkReminders = () => {
       const now = Date.now();
       const current = remindersRef.current;
@@ -141,7 +767,6 @@ export default function App() {
         const triggerAt = getTriggerTimestamp(rem.remindAt, rem.leadMinutes);
         const scheduledAt = getScheduledTimestamp(rem.remindAt);
 
-        // Push lock-screen notification when within trigger window [triggerAt, scheduledAt + 15m]
         if (
           !isNaN(triggerAt) &&
           !isNaN(scheduledAt) &&
@@ -162,7 +787,6 @@ export default function App() {
           changed = true;
         }
 
-        // Advance repeating reminder once scheduled time has passed
         if (nextItem.repeat !== 'none' && !isNaN(scheduledAt) && now > scheduledAt) {
           let candidate = nextItem.remindAt;
           let guard = 0;
@@ -186,7 +810,6 @@ export default function App() {
 
     checkReminders();
 
-    // Exact timeout for nearest upcoming reminder within 24h
     const now = Date.now();
     let nearestDelay = Infinity;
     for (const rem of hubData.reminders) {
@@ -217,25 +840,17 @@ export default function App() {
       window.removeEventListener('focus', checkReminders);
       document.removeEventListener('visibilitychange', onWake);
     };
-  }, [hubData.reminders]);
+  }, [authUser, hubData.reminders, isGuest, updateHubData]);
 
   const handleUpdateSettings = (newSettings: AppSettings) => {
     setSettings(newSettings);
-    try {
-      localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(newSettings));
-    } catch (e) {
-      console.error('Error saving settings to localStorage', e);
-    }
+    safeSetLocalStorage(STORAGE_KEYS.SETTINGS, JSON.stringify(newSettings));
   };
 
   const handleSaveRecord = (newRecord: AllocationRecord) => {
     setRecords((prev) => {
       const updated = [newRecord, ...prev.filter((r) => r.id !== newRecord.id)];
-      try {
-        localStorage.setItem(STORAGE_KEYS.HISTORY, JSON.stringify(updated));
-      } catch (e) {
-        console.error('Error saving history to localStorage', e);
-      }
+      safeSetLocalStorage(STORAGE_KEYS.HISTORY, JSON.stringify(updated));
       return updated;
     });
   };
@@ -243,23 +858,124 @@ export default function App() {
   const handleDeleteRecord = (id: string) => {
     setRecords((prev) => {
       const updated = prev.filter((r) => r.id !== id);
-      try {
-        localStorage.setItem(STORAGE_KEYS.HISTORY, JSON.stringify(updated));
-      } catch (e) {
-        console.error('Error deleting record from localStorage', e);
-      }
+      safeSetLocalStorage(STORAGE_KEYS.HISTORY, JSON.stringify(updated));
       return updated;
     });
   };
 
   const handleClearAllRecords = () => {
     setRecords([]);
+    safeSetLocalStorage(STORAGE_KEYS.HISTORY, '');
+  };
+
+  const handleGoogleSignIn = async () => {
+    setIsSigningIn(true);
+    setAuthError(null);
     try {
-      localStorage.removeItem(STORAGE_KEYS.HISTORY);
-    } catch (e) {
-      console.error('Error clearing history in localStorage', e);
+      await signInWithGoogle();
+    } catch (error) {
+      const msg = mapAuthErrorToVietnamese(error);
+      if (msg) setAuthError(msg);
+    } finally {
+      setIsSigningIn(false);
     }
   };
+
+  const handleEnterGuest = () => {
+    safeSetLocalStorage(STORAGE_KEYS.GUEST_MODE, '1');
+    setIsGuest(true);
+    setAuthError(null);
+  };
+
+  const handleChangeLoginBg = (nextUrl: string): boolean => {
+    const ok = safeSetLocalStorage(STORAGE_KEYS.LOGIN_BG, nextUrl);
+    if (ok) {
+      setLoginBgUrl(nextUrl);
+    }
+    return ok;
+  };
+
+  const handleUpdateProfile = (nextName: string, nextAvatarUrl?: string): boolean => {
+    if (nextAvatarUrl !== undefined) {
+      const ok = safeSetLocalStorage(STORAGE_KEYS.USER_AVATAR, nextAvatarUrl);
+      if (!ok) return false;
+      setCustomAvatarUrl(nextAvatarUrl);
+    }
+    safeSetLocalStorage(STORAGE_KEYS.USER_DISPLAY_NAME, nextName);
+    setDisplayName(nextName);
+    return true;
+  };
+
+  const handleSignOut = async () => {
+    if (authUser) {
+      syncReadyUidRef.current = null;
+      clearAllSyncTimers();
+      try {
+        await signOutUser();
+      } catch (error) {
+        console.error('Sign out error:', error);
+      }
+      // Clear cached user records so another account won't see previous user's data.
+      // Keep LOGIN_BG and BUDGET_IMAGES (keyed by unique ticketId).
+      safeSetLocalStorage(STORAGE_KEYS.SETTINGS, '');
+      safeSetLocalStorage(STORAGE_KEYS.HISTORY, '');
+      safeSetLocalStorage(STORAGE_KEYS.BUDGET_SESSIONS, '');
+      safeSetLocalStorage(HUB_STORAGE_KEY, '');
+      safeSetLocalStorage(STORAGE_KEYS.USER_DISPLAY_NAME, '');
+      safeSetLocalStorage(STORAGE_KEYS.USER_AVATAR, '');
+      safeSetLocalStorage(STORAGE_KEYS.GUEST_MODE, '');
+
+      syncedProfileRef.current = null;
+      syncedMapsRef.current = {};
+      setSettings(DEFAULT_SETTINGS);
+      setRecords([]);
+      setBudgetSessions([]);
+      setHubData(DEFAULT_HUB_DATA);
+      setDisplayName('');
+      setCustomAvatarUrl('');
+      setQuotaExceeded(false);
+      setQuotaBannerDismissed(false);
+      setIsGuest(false);
+      setActiveTab('allocate');
+      setIsHistoryExpandedView(false);
+    } else {
+      // Guest mode: preserve all local data so user can sign in to migrate it
+      safeSetLocalStorage(STORAGE_KEYS.GUEST_MODE, '');
+      setIsGuest(false);
+      setActiveTab('allocate');
+      setIsHistoryExpandedView(false);
+    }
+  };
+
+  // Minimal splash while Firebase restores persisted session
+  if (!authReady) {
+    return (
+      <div className="min-h-screen bg-[#FAF8F5] flex flex-col items-center justify-center gap-3 p-6">
+        <img
+          src={APP_LOGO_URL}
+          alt="Hũ Tài Chính"
+          className="w-16 h-16 rounded-2xl shadow-md object-cover"
+        />
+        <span className="text-sm font-bold text-slate-800 tracking-tight">Hũ Tài Chính</span>
+      </div>
+    );
+  }
+
+  // First-open login gate (skipped automatically once logged in or in guest mode)
+  if (!authUser && !isGuest) {
+    return (
+      <LoginScreen
+        loginBgUrl={loginBgUrl}
+        onChangeLoginBg={handleChangeLoginBg}
+        onGoogleSignIn={handleGoogleSignIn}
+        onEnterGuest={handleEnterGuest}
+        isSigningIn={isSigningIn}
+        errorMessage={authError}
+      />
+    );
+  }
+
+  const effectiveDisplayName = displayName || authUser?.displayName || 'Người dùng';
 
   return (
     <div className="min-h-screen bg-[#FAF8F5] text-slate-800 flex flex-col antialiased">
@@ -272,6 +988,32 @@ export default function App() {
 
       {/* Main Content Area with bottom clearance for floating iPhone flybutton dock */}
       <main className="flex-1 px-3 sm:px-6 pt-3.5 sm:py-5 pb-24 max-w-6xl w-full mx-auto">
+        {quotaExceeded && !quotaBannerDismissed && (
+          <div className="mb-3.5 px-3.5 py-2.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2.5">
+            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            <div className="flex-1 leading-relaxed">
+              Đồng bộ đám mây tạm chạm giới hạn miễn phí hôm nay (tự đặt lại vào ngày mai theo giờ
+              Thái Bình Dương). Dữ liệu vẫn được lưu trên thiết bị này.{' '}
+              <a
+                href={FIREBASE_CONSOLE_UPGRADE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-bold underline text-[#C94218]"
+              >
+                Nâng cấp gói
+              </a>
+            </div>
+            <button
+              type="button"
+              onClick={() => setQuotaBannerDismissed(true)}
+              aria-label="Đóng thông báo"
+              className="text-amber-700 hover:text-amber-900 cursor-pointer p-0.5"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
         <AnimatePresence mode="wait">
           {activeTab === 'allocate' && !isHistoryExpandedView && (
             <motion.div
@@ -345,7 +1087,10 @@ export default function App() {
               exit={{ opacity: 0, y: -6 }}
               transition={{ duration: 0.15 }}
             >
-              <BudgetTab />
+              <BudgetTab
+                externalTickets={budgetSessions}
+                onTicketsChange={setBudgetSessions}
+              />
             </motion.div>
           )}
 
@@ -377,6 +1122,19 @@ export default function App() {
                 onSaveSettings={handleUpdateSettings}
                 hubData={hubData}
                 onUpdateHubData={updateHubData}
+                isSignedIn={Boolean(authUser)}
+                isSyncing={isSyncing}
+                isSigningIn={isSigningIn}
+                authError={authError}
+                userEmail={authUser?.email || ''}
+                userPhotoUrl={authUser?.photoURL || ''}
+                customAvatarUrl={customAvatarUrl}
+                displayName={effectiveDisplayName}
+                loginBgUrl={loginBgUrl}
+                onUpdateProfile={handleUpdateProfile}
+                onChangeLoginBg={handleChangeLoginBg}
+                onGoogleSignIn={handleGoogleSignIn}
+                onSignOut={handleSignOut}
               />
             </motion.div>
           )}

@@ -83,7 +83,7 @@ export interface DocItem {
 
 export interface BrandProfile {
   name: string;
-  avatarType: 'emoji' | 'text';
+  avatarType: 'logo' | 'emoji' | 'text';
   avatarValue: string;
 }
 

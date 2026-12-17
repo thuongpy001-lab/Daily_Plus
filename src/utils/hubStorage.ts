@@ -12,8 +12,8 @@ export const DEFAULT_HUB_DATA: HubData = {
   docs: [],
   pinHash: null,
   brand: {
-    name: 'Quản Lý Tài Chính',
-    avatarType: 'emoji',
+    name: 'Hũ Tài Chính',
+    avatarType: 'logo',
     avatarValue: '',
   },
 };

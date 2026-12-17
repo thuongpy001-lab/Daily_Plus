@@ -40,7 +40,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
   ];
 
   return (
-    <div className="fixed bottom-[max(12px,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-40 w-[min(calc(100vw-20px),320px)] sm:w-[344px] pointer-events-none">
+    <div className="fixed bottom-[max(12px,env(safe-area-inset-bottom))] left-[max(12px,env(safe-area-inset-left))] right-[max(12px,env(safe-area-inset-right))] sm:left-1/2 sm:right-auto sm:-translate-x-1/2 z-40 max-w-[500px] mx-auto sm:w-[404px] pointer-events-none">
       <nav
         aria-label="Menu nổi iPhone"
         className="pointer-events-auto w-full flex items-center gap-1.5 p-1.5 rounded-full bg-white/25 bg-gradient-to-b from-white/45 via-white/25 to-white/15 backdrop-blur-md backdrop-saturate-150 border border-white/65 ring-1 ring-slate-900/8 shadow-[0_14px_34px_-8px_rgba(15,23,42,0.2),0_4px_16px_rgba(232,86,39,0.1),inset_0_1px_1px_rgba(255,255,255,0.85)]"
@@ -57,8 +57,8 @@ export const BottomNav: React.FC<BottomNavProps> = ({
               aria-current={isActive ? 'page' : undefined}
               className={`relative flex flex-row items-center justify-center h-11 rounded-full transition-colors duration-200 active:scale-95 cursor-pointer whitespace-nowrap select-none ${
                 isActive
-                  ? 'flex-1 min-w-0 gap-1.5 px-3 bg-gradient-to-r from-[#E85627]/90 to-[#F79A2E]/90 backdrop-blur-sm border border-white/35 text-white shadow-[0_6px_18px_rgba(232,86,39,0.36),inset_0_1px_0_rgba(255,255,255,0.4)]'
-                  : 'w-11 shrink-0 text-slate-800 hover:text-[#E85627] hover:bg-white/40'
+                  ? 'flex-[1.7] min-w-[130px] gap-1.5 px-3 bg-gradient-to-r from-[#E85627]/90 to-[#F79A2E]/90 backdrop-blur-sm border border-white/35 text-white shadow-[0_6px_18px_rgba(232,86,39,0.36),inset_0_1px_0_rgba(255,255,255,0.4)]'
+                  : 'flex-1 min-w-[44px] text-slate-800 hover:text-[#E85627] hover:bg-white/40'
               }`}
             >
               <div className="relative flex items-center justify-center shrink-0">
@@ -78,7 +78,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
                 )}
               </div>
               {isActive && (
-                <span className="text-xs font-bold tracking-tight leading-none">
+                <span className="text-xs font-bold tracking-tight leading-none truncate">
                   {item.label}
                 </span>
               )}

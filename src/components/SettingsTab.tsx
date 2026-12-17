@@ -1,21 +1,37 @@
-import React, { useState } from 'react';
-import { motion } from 'motion/react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
 import {
+  ChevronRight,
+  ChevronLeft,
   Sliders,
-  Save,
+  ShieldCheck,
+  Palette,
+  Image as ImageIcon,
+  Trash2,
+  LogOut,
+  Cloud,
+  CloudUpload,
+  Camera,
   RotateCcw,
+  Save,
   AlertTriangle,
   CheckCircle2,
   ReceiptText,
   Percent,
   Lock,
-  Trash2,
-  Sparkles,
+  X,
+  Upload,
+  Loader2,
 } from 'lucide-react';
 import { AppSettings, FundRule } from '../types';
 import { HubData } from '../types/hub';
-import { DEFAULT_SETTINGS } from '../constants';
-import { formatInputNumber, parseFormattedNumber, numberToVietnameseWords } from '../utils/formatters';
+import { APP_LOGO_URL, DEFAULT_LOGIN_BG_URL, DEFAULT_SETTINGS } from '../constants';
+import {
+  formatInputNumber,
+  numberToVietnameseWords,
+  parseFormattedNumber,
+} from '../utils/formatters';
+import { compressImageFile } from '../utils/imageUtils';
 import { FundIcon } from './FundIcon';
 import { PinModal } from './hub/PinModal';
 
@@ -24,16 +40,69 @@ interface SettingsTabProps {
   onSaveSettings: (newSettings: AppSettings) => void;
   hubData: HubData;
   onUpdateHubData: (updater: (prev: HubData) => HubData) => void;
+  isSignedIn: boolean;
+  isSyncing: boolean;
+  isSigningIn: boolean;
+  authError: string | null;
+  userEmail: string;
+  userPhotoUrl: string;
+  customAvatarUrl: string;
+  displayName: string;
+  loginBgUrl: string;
+  onUpdateProfile: (nextName: string, nextAvatarUrl?: string) => boolean;
+  onChangeLoginBg: (nextUrl: string) => boolean;
+  onGoogleSignIn: () => Promise<void>;
+  onSignOut: () => Promise<void>;
 }
 
-const COMMON_STORAGE_OPTIONS = ['SHB', 'MoMo (Bố mẹ)', 'MoMo (Tích lũy)', 'MoMo', 'ZaloPay', 'BIDV', 'Techcombank', 'Vietcombank', 'MB Bank', 'VPBank', 'Tiền mặt'];
+type SubView = 'root' | 'defaults' | 'security' | 'trash';
+type ActiveModal =
+  | null
+  | 'profile'
+  | 'brand'
+  | 'loginBg'
+  | 'logoutConfirm'
+  | 'resetDefaultsConfirm'
+  | 'emptyTrashConfirm';
+
+const COMMON_STORAGE_OPTIONS = [
+  'SHB',
+  'MoMo (Bố mẹ)',
+  'MoMo (Tích lũy)',
+  'MoMo',
+  'ZaloPay',
+  'BIDV',
+  'Techcombank',
+  'Vietcombank',
+  'MB Bank',
+  'VPBank',
+  'Tiền mặt',
+];
 
 export const SettingsTab: React.FC<SettingsTabProps> = ({
   settings,
   onSaveSettings,
   hubData,
   onUpdateHubData,
+  isSignedIn,
+  isSyncing,
+  isSigningIn,
+  authError,
+  userEmail,
+  userPhotoUrl,
+  customAvatarUrl,
+  displayName,
+  loginBgUrl,
+  onUpdateProfile,
+  onChangeLoginBg,
+  onGoogleSignIn,
+  onSignOut,
 }) => {
+  const [subView, setSubView] = useState<SubView>('root');
+  const [activeModal, setActiveModal] = useState<ActiveModal>(null);
+  const [toast, setToast] = useState<string | null>(null);
+
+  // Defaults sub-view state
   const [houseRentInput, setHouseRentInput] = useState<string>(
     formatInputNumber(settings.houseRent)
   );
@@ -41,16 +110,204 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
     settings.houseRentStorage || 'SHB'
   );
   const [funds, setFunds] = useState<FundRule[]>(settings.funds);
-  const [saveSuccess, setSaveSuccess] = useState<boolean>(false);
+  const [rentError, setRentError] = useState<string | null>(null);
+  const [saveSuccess, setSaveSuccess] = useState(false);
+
+  // Sync defaults editor whenever settings change externally (e.g., from cloud sync)
+  useEffect(() => {
+    setHouseRentInput(formatInputNumber(settings.houseRent));
+    setHouseRentStorage(settings.houseRentStorage || 'SHB');
+    setFunds(settings.funds);
+  }, [settings]);
+
+  // PIN modal state
   const [pinDialog, setPinDialog] = useState<'set' | 'verify-change' | 'verify-off' | null>(null);
-  const [brandName, setBrandName] = useState(hubData.brand.name);
-  const [brandEmoji, setBrandEmoji] = useState(hubData.brand.avatarValue);
-  const [showTrash, setShowTrash] = useState(false);
-  const [backupNotice, setBackupNotice] = useState<string | null>(null);
+
+  // Profile modal draft state
+  const [draftName, setDraftName] = useState(displayName);
+  const [draftAvatar, setDraftAvatar] = useState(customAvatarUrl);
+  const [profileError, setProfileError] = useState<string | null>(null);
+  const [isProcessingAvatar, setIsProcessingAvatar] = useState(false);
+  const [avatarLoadFailed, setAvatarLoadFailed] = useState(false);
+  const avatarInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Brand modal draft state
+  const [draftBrandName, setDraftBrandName] = useState(hubData.brand.name);
+  const [draftBrandMode, setDraftBrandMode] = useState<'logo' | 'emoji'>(
+    hubData.brand.avatarType === 'emoji' && hubData.brand.avatarValue ? 'emoji' : 'logo'
+  );
+  const [draftBrandEmoji, setDraftBrandEmoji] = useState(hubData.brand.avatarValue || '💰');
+
+  // Login background modal state
+  const [bgError, setBgError] = useState<string | null>(null);
+  const [isProcessingBg, setIsProcessingBg] = useState(false);
+  const bgInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Sign out loading state
+  const [isSigningOut, setIsSigningOut] = useState(false);
+
+  const showToast = (msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => {
+      setToast((curr) => (curr === msg ? null : curr));
+    }, 2400);
+  };
+
+  useEffect(() => {
+    setAvatarLoadFailed(false);
+  }, [customAvatarUrl, userPhotoUrl]);
+
+  const resolvedAvatar = useMemo(() => {
+    if (customAvatarUrl) return customAvatarUrl;
+    if (userPhotoUrl && !avatarLoadFailed) return userPhotoUrl;
+    return APP_LOGO_URL;
+  }, [customAvatarUrl, userPhotoUrl, avatarLoadFailed]);
+
+  const trashItems = useMemo(() => {
+    return [
+      ...hubData.notes
+        .filter((x) => x.deletedAt)
+        .map((x) => ({
+          kind: 'notes' as const,
+          id: x.id,
+          title: x.title || 'Ghi chú',
+          deletedAt: x.deletedAt!,
+        })),
+      ...hubData.deadlines
+        .filter((x) => x.deletedAt)
+        .map((x) => ({
+          kind: 'deadlines' as const,
+          id: x.id,
+          title: x.title,
+          deletedAt: x.deletedAt!,
+        })),
+      ...hubData.events
+        .filter((x) => x.deletedAt)
+        .map((x) => ({
+          kind: 'events' as const,
+          id: x.id,
+          title: x.title,
+          deletedAt: x.deletedAt!,
+        })),
+      ...hubData.reminders
+        .filter((x) => x.deletedAt)
+        .map((x) => ({
+          kind: 'reminders' as const,
+          id: x.id,
+          title: x.title,
+          deletedAt: x.deletedAt!,
+        })),
+      ...hubData.docs
+        .filter((x) => x.deletedAt)
+        .map((x) => ({
+          kind: 'docs' as const,
+          id: x.id,
+          title: x.title,
+          deletedAt: x.deletedAt!,
+        })),
+    ].sort((a, b) => b.deletedAt - a.deletedAt);
+  }, [hubData]);
+
+  const openProfileModal = () => {
+    setDraftName(displayName);
+    setDraftAvatar(customAvatarUrl);
+    setProfileError(null);
+    setActiveModal('profile');
+  };
+
+  const openBrandModal = () => {
+    setDraftBrandName(hubData.brand.name || 'Hũ Tài Chính');
+    const isEmoji = hubData.brand.avatarType === 'emoji' && Boolean(hubData.brand.avatarValue);
+    setDraftBrandMode(isEmoji ? 'emoji' : 'logo');
+    setDraftBrandEmoji(hubData.brand.avatarValue || '💰');
+    setActiveModal('brand');
+  };
+
+  const openLoginBgModal = () => {
+    setBgError(null);
+    setActiveModal('loginBg');
+  };
+
+  const handleAvatarSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setProfileError(null);
+    setIsProcessingAvatar(true);
+    try {
+      const cropped = await compressImageFile(file, 400, 0.78, true);
+      setDraftAvatar(cropped);
+    } catch {
+      setProfileError('Không thể đọc tệp ảnh này.');
+    } finally {
+      setIsProcessingAvatar(false);
+    }
+  };
+
+  const handleSaveProfile = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = draftName.trim().slice(0, 80);
+    if (!trimmed) {
+      setProfileError('Vui lòng nhập tên hiển thị.');
+      return;
+    }
+    const ok = onUpdateProfile(trimmed, draftAvatar);
+    if (!ok) {
+      setProfileError('Ảnh đại diện quá lớn so với bộ nhớ thiết bị.');
+      return;
+    }
+    setActiveModal(null);
+    showToast('Đã cập nhật hồ sơ');
+  };
+
+  const handleSaveBrand = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanedName = draftBrandName.trim().slice(0, 80) || 'Hũ Tài Chính';
+    const cleanedEmoji = Array.from(draftBrandEmoji.trim()).slice(0, 2).join('');
+    const useEmoji = draftBrandMode === 'emoji' && Boolean(cleanedEmoji);
+    onUpdateHubData((prev) => ({
+      ...prev,
+      brand: {
+        name: cleanedName,
+        avatarType: useEmoji ? 'emoji' : 'logo',
+        avatarValue: useEmoji ? cleanedEmoji : '',
+      },
+    }));
+    setActiveModal(null);
+    showToast('Đã cập nhật tên & biểu tượng');
+  };
+
+  const handleBgSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setBgError(null);
+    setIsProcessingBg(true);
+    try {
+      let dataUrl = await compressImageFile(file, 1280, 0.72, false);
+      let saved = onChangeLoginBg(dataUrl);
+      if (!saved) {
+        dataUrl = await compressImageFile(file, 960, 0.58, false);
+        saved = onChangeLoginBg(dataUrl);
+      }
+      if (!saved) {
+        dataUrl = await compressImageFile(file, 720, 0.48, false);
+        saved = onChangeLoginBg(dataUrl);
+      }
+      if (!saved) {
+        setBgError('Ảnh quá lớn so với bộ nhớ thiết bị. Vui lòng chọn ảnh nhẹ hơn.');
+      } else {
+        setActiveModal(null);
+        showToast('Đã đổi ảnh nền đăng nhập');
+      }
+    } catch {
+      setBgError('Không thể đọc tệp ảnh này.');
+    } finally {
+      setIsProcessingBg(false);
+    }
+  };
 
   const rawHouseRent = parseFormattedNumber(houseRentInput);
-
-  // Calculate current sum of percentages
   const currentTotalPercent = funds.reduce((acc, f) => acc + (Number(f.percentage) || 0), 0);
   const isValid100Percent = currentTotalPercent === 100;
   const differenceFrom100 = 100 - currentTotalPercent;
@@ -58,10 +315,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   const handlePercentageChange = (id: string, newPercentageStr: string) => {
     const cleanNum = parseInt(newPercentageStr.replace(/\D/g, ''), 10);
     const newPercent = isNaN(cleanNum) ? 0 : Math.min(100, Math.max(0, cleanNum));
-
-    setFunds((prev) =>
-      prev.map((f) => (f.id === id ? { ...f, percentage: newPercent } : f))
-    );
+    setFunds((prev) => prev.map((f) => (f.id === id ? { ...f, percentage: newPercent } : f)));
     setSaveSuccess(false);
   };
 
@@ -72,488 +326,1027 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
     setSaveSuccess(false);
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSaveDefaults = (e: React.FormEvent) => {
     e.preventDefault();
+    setRentError(null);
     if (!isValid100Percent) return;
     if (rawHouseRent <= 0) {
-      alert('Vui lòng nhập tiền nhà hợp lệ lớn hơn 0 ₫');
+      setRentError('Vui lòng nhập tiền nhà hợp lệ lớn hơn 0 ₫.');
       return;
     }
-
     onSaveSettings({
       houseRent: rawHouseRent,
       houseRentStorage: houseRentStorage.trim() || 'SHB',
       funds,
     });
-
     setSaveSuccess(true);
-    setTimeout(() => setSaveSuccess(false), 3000);
+    window.setTimeout(() => setSaveSuccess(false), 2600);
   };
 
-  const handleResetDefaults = () => {
-    if (
-      window.confirm(
-        'Bạn có chắc chắn muốn khôi phục lại cấu hình gốc (Tiền nhà: 2.500.000đ [SHB], Laptop [ZaloPay 25%], Bố mẹ [MoMo (Bố mẹ) 15%], Thiết yếu [BIDV 35%], Tích lũy [MoMo (Tích lũy) 15%], Vui chơi [SHB 5%], Phát sinh [SHB 5%])?'
-      )
-    ) {
-      setHouseRentInput(formatInputNumber(DEFAULT_SETTINGS.houseRent));
-      setHouseRentStorage(DEFAULT_SETTINGS.houseRentStorage || 'SHB');
-      setFunds(DEFAULT_SETTINGS.funds);
-      onSaveSettings(DEFAULT_SETTINGS);
-      setSaveSuccess(true);
-      setTimeout(() => setSaveSuccess(false), 3000);
+  const confirmResetDefaults = () => {
+    setHouseRentInput(formatInputNumber(DEFAULT_SETTINGS.houseRent));
+    setHouseRentStorage(DEFAULT_SETTINGS.houseRentStorage || 'SHB');
+    setFunds(DEFAULT_SETTINGS.funds);
+    setRentError(null);
+    onSaveSettings(DEFAULT_SETTINGS);
+    setActiveModal(null);
+    setSaveSuccess(true);
+    window.setTimeout(() => setSaveSuccess(false), 2600);
+  };
+
+  const restoreTrashItem = (
+    kind: 'notes' | 'deadlines' | 'events' | 'reminders' | 'docs',
+    id: string
+  ) => {
+    onUpdateHubData((prev) => ({
+      ...prev,
+      [kind]: prev[kind].map((item) =>
+        item.id === id ? { ...item, deletedAt: undefined } : item
+      ),
+    }));
+  };
+
+  const permanentDeleteTrashItem = (
+    kind: 'notes' | 'deadlines' | 'events' | 'reminders' | 'docs',
+    id: string
+  ) => {
+    onUpdateHubData((prev) => ({
+      ...prev,
+      [kind]: prev[kind].filter((item) => item.id !== id),
+    }));
+  };
+
+  const confirmEmptyTrash = () => {
+    onUpdateHubData((prev) => ({
+      ...prev,
+      notes: prev.notes.filter((x) => !x.deletedAt),
+      deadlines: prev.deadlines.filter((x) => !x.deletedAt),
+      events: prev.events.filter((x) => !x.deletedAt),
+      reminders: prev.reminders.filter((x) => !x.deletedAt),
+      docs: prev.docs.filter((x) => !x.deletedAt),
+    }));
+    setActiveModal(null);
+    showToast('Đã dọn sạch thùng rác');
+  };
+
+  const confirmSignOut = async () => {
+    setIsSigningOut(true);
+    try {
+      await onSignOut();
+      setActiveModal(null);
+    } finally {
+      setIsSigningOut(false);
+    }
+  };
+
+  const navigateSubView = (next: SubView) => {
+    setSubView(next);
+    setRentError(null);
+    setSaveSuccess(false);
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   };
 
   return (
-    <div className="space-y-4 max-w-5xl mx-auto">
-      {/* Header */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-3.5 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-100 pb-3 mb-4">
-          <div className="flex items-center gap-2">
-            <div className="w-7 h-7 rounded-lg bg-[#FFF3EE] text-[#E85627] border border-[#FAD4C5] flex items-center justify-center font-bold shrink-0">
-              <Sliders className="w-4 h-4" />
-            </div>
-            <h1 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight">
-              Cài Đặt Mặc Định
-            </h1>
-          </div>
-
-          <button
-            type="button"
-            onClick={handleResetDefaults}
-            className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer"
+    <div className="max-w-xl mx-auto">
+      <AnimatePresence mode="wait">
+        {subView === 'root' && (
+          <motion.div
+            key="settings-root"
+            initial={{ opacity: 0, x: -10 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: -10 }}
+            transition={{ duration: 0.16 }}
+            className="space-y-3.5"
           >
-            <RotateCcw className="w-3.5 h-3.5" />
-            Khôi phục mặc định
-          </button>
-        </div>
-
-        <form onSubmit={handleSave} className="space-y-5">
-          {/* SECTION 1: Fixed House Rent */}
-          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 sm:p-5 space-y-3">
-            <div className="flex items-center gap-2 text-slate-900 font-bold text-sm">
-              <ReceiptText className="w-4 h-4 text-[#E85627]" />
-              <span>1. Tiền nhà cố định</span>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 max-w-2xl">
-              <div className="sm:col-span-7">
-                <label htmlFor="house-rent-setting" className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1">
-                  Số tiền (VNĐ)
-                </label>
-                <div className="relative">
-                  <input
-                    id="house-rent-setting"
-                    type="text"
-                    inputMode="numeric"
-                    value={houseRentInput}
-                    onChange={(e) => {
-                      setHouseRentInput(formatInputNumber(e.target.value));
-                      setSaveSuccess(false);
-                    }}
-                    className="w-full pl-3.5 pr-10 py-2 bg-white border border-slate-300 rounded-lg text-base sm:text-lg font-bold text-slate-900 font-mono-num focus:border-[#E85627] focus:outline-none transition-all shadow-xs"
-                    placeholder="2.500.000"
-                  />
-                  <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">
-                    ₫
-                  </span>
-                </div>
-                {rawHouseRent > 0 && (
-                  <div className="mt-1 text-[11px] text-[#E85627] font-medium">
-                    {numberToVietnameseWords(rawHouseRent)}
-                  </div>
-                )}
-              </div>
-
-              <div className="sm:col-span-5">
-                <label htmlFor="house-rent-storage" className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1">
-                  Nơi lưu trữ
-                </label>
-                <input
-                  id="house-rent-storage"
-                  type="text"
-                  list="storage-options"
-                  value={houseRentStorage}
-                  onChange={(e) => {
-                    setHouseRentStorage(e.target.value);
-                    setSaveSuccess(false);
-                  }}
-                  placeholder="SHB"
-                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm font-bold text-slate-900 focus:border-[#E85627] focus:outline-none transition-all shadow-xs"
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* SECTION 2: Percentage Allocation Rules */}
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-slate-900 font-bold text-sm">
-                <Percent className="w-4 h-4 text-[#F79A2E]" />
-                <span>2. Tỷ lệ & Nơi lưu trữ {funds.length} quỹ</span>
-              </div>
-
-              {/* Total Percentage Status Badge */}
-              <span
-                className={`px-2.5 py-0.5 rounded-full text-xs font-bold font-mono-num flex items-center gap-1.5 ${
-                  isValid100Percent
-                    ? 'bg-[#FFF3EE] text-[#C94218] border border-[#FAD4C5]'
-                    : 'bg-rose-100 text-rose-800 border border-rose-300 animate-pulse'
-                }`}
-              >
-                {isValid100Percent ? (
-                  <>
-                    <CheckCircle2 className="w-3.5 h-3.5 text-[#E85627]" />
-                    Tổng 100%
-                  </>
-                ) : (
-                  <>
-                    <AlertTriangle className="w-3.5 h-3.5 text-rose-600" />
-                    {currentTotalPercent}% ({differenceFrom100 > 0 ? `thiếu ${differenceFrom100}%` : `thừa ${Math.abs(differenceFrom100)}%`})
-                  </>
-                )}
-              </span>
-            </div>
-
-            <datalist id="storage-options">
-              {COMMON_STORAGE_OPTIONS.map((opt) => (
-                <option key={opt} value={opt} />
-              ))}
-            </datalist>
-
-            {/* List of Fund Inputs */}
-            <div className="space-y-2.5">
-              {funds.map((fund) => (
-                <div
-                  key={fund.id}
-                  className="bg-white border border-slate-200 rounded-lg p-3 sm:p-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3 hover:border-slate-300 transition-all shadow-xs"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                      <div
-                      className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
-                        fund.id === 'laptop'
-                          ? 'bg-[#FFF8EB] text-[#D97706]'
-                          : fund.id === 'parents'
-                          ? 'bg-[#FFF3EE] text-[#E85627]'
-                          : fund.id === 'essential'
-                          ? 'bg-amber-100 text-amber-700'
-                          : fund.id === 'savings'
-                          ? 'bg-orange-100 text-[#C94218]'
-                          : fund.id === 'incidentals'
-                          ? 'bg-sky-100 text-sky-700'
-                          : 'bg-purple-100 text-purple-700'
-                      }`}
-                    >
-                      <FundIcon name={fund.iconName} className="w-4 h-4" />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="font-bold text-slate-900 text-xs">
-                        {fund.name}
-                      </div>
-                      <div className="text-[11px] text-slate-500 mt-0.5 truncate hidden sm:block">
-                        {fund.description}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-3 self-end md:self-center shrink-0">
-                    {/* Storage Location Input */}
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-[11px] font-semibold text-slate-500 hidden sm:inline">
-                        Lưu trữ:
-                      </span>
-                      <input
-                        type="text"
-                        list="storage-options"
-                        value={fund.storageLocation || ''}
-                        onChange={(e) => handleStorageLocationChange(fund.id, e.target.value)}
-                        placeholder="Nơi lưu trữ (Ví dụ: SHB, MoMo...)"
-                        className="w-28 sm:w-32 px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-md text-xs font-bold text-slate-800 focus:bg-white focus:border-[#E85627] focus:outline-none"
-                      />
-                    </div>
-
-                    {/* Percentage Input */}
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-[11px] font-semibold text-slate-500 hidden sm:inline">
-                        Tỷ lệ:
-                      </span>
-                      <div className="relative w-20 sm:w-24">
-                        <input
-                          type="text"
-                          inputMode="numeric"
-                          value={fund.percentage}
-                          onChange={(e) => handlePercentageChange(fund.id, e.target.value)}
-                          className="w-full pl-2 pr-6 py-1.5 bg-slate-50 border border-slate-200 rounded-md text-right font-bold text-slate-900 font-mono-num text-xs focus:bg-white focus:border-[#E85627] focus:outline-none"
-                        />
-                        <span className="absolute right-2 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">
-                          %
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {/* Validation Error Banner if NOT 100% */}
-            {!isValid100Percent && (
-              <motion.div
-                initial={{ opacity: 0, y: -5 }}
-                animate={{ opacity: 1, y: 0 }}
-                className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-rose-800 text-xs flex items-start gap-2.5"
-              >
-                <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-                <div>
-                  <div className="font-bold">Tổng các khoản % chưa đúng bằng 100%!</div>
-                  <div className="text-[11px] text-rose-700 mt-0.5 leading-relaxed">
-                    Hiện tại tổng là <strong>{currentTotalPercent}%</strong> ({differenceFrom100 > 0 ? `Đang thiếu ${differenceFrom100}%` : `Đang vượt quá ${Math.abs(differenceFrom100)}%`}). Vui lòng điều chỉnh lại các ô nhập liệu phía trên để có thể lưu cài đặt.
-                  </div>
-                </div>
-              </motion.div>
-            )}
-
-            {/* Success Banner */}
-            {saveSuccess && (
-              <motion.div
-                initial={{ opacity: 0, y: -5 }}
-                animate={{ opacity: 1, y: 0 }}
-                className="p-3 bg-[#FFF3EE] border border-[#FAD4C5] rounded-lg text-[#C94218] text-xs flex items-center gap-2 font-medium"
-              >
-                <CheckCircle2 className="w-4 h-4 text-[#E85627] shrink-0" />
-                <span>Đã lưu thành công cấu hình cài đặt mới vào bộ nhớ trình duyệt!</span>
-              </motion.div>
-            )}
-          </div>
-
-          {/* Action Buttons */}
-          <div className="flex items-center gap-3 pt-3 border-t border-slate-100">
-            <button
-              type="submit"
-              disabled={!isValid100Percent}
-              className={`w-full sm:w-auto px-6 py-2.5 rounded-lg font-bold text-xs flex items-center justify-center gap-1.5 transition-all shadow-xs ${
-                isValid100Percent
-                  ? 'bg-gradient-to-r from-[#E85627] to-[#F79A2E] hover:from-[#D1481C] hover:to-[#E5881D] text-white cursor-pointer'
-                  : 'bg-slate-200 text-slate-400 cursor-not-allowed'
-              }`}
-            >
-              <Save className="w-3.5 h-3.5" />
-              <span>Lưu Cài Đặt</span>
-            </button>
-
-            {!isValid100Percent && (
-              <span className="text-xs text-rose-600 font-medium">
-                Cần tổng 100% để lưu
-              </span>
-            )}
-          </div>
-        </form>
-      </div>
-
-      {/* Kho Cá Nhân & Bảo Mật */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-3.5 sm:p-6 space-y-4">
-        <h2 className="text-sm sm:text-base font-bold text-slate-900">
-          Kho Cá Nhân & Bảo Mật
-        </h2>
-
-        {/* Brand Customization */}
-        <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2.5">
-          <div className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-            <Sparkles className="w-3.5 h-3.5 text-[#E85627]" />
-            <span>Tên & Icon hiển thị</span>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <input
-              type="text"
-              maxLength={2}
-              value={brandEmoji}
-              onChange={(e) => setBrandEmoji(e.target.value)}
-              placeholder="💰"
-              className="w-12 text-center py-1.5 text-sm bg-white border border-slate-200 rounded-lg"
-            />
-            <input
-              type="text"
-              value={brandName}
-              onChange={(e) => setBrandName(e.target.value)}
-              placeholder="Tên ứng dụng..."
-              className="flex-1 min-w-[160px] px-3 py-1.5 text-xs font-bold bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#E85627]"
-            />
+            {/* 1. Profile Card */}
             <button
               type="button"
-              onClick={() => {
-                onUpdateHubData((prev) => ({
-                  ...prev,
-                  brand: {
-                    name: brandName.trim() || 'Quản Lý Tài Chính',
-                    avatarType: 'emoji',
-                    avatarValue: brandEmoji.trim(),
-                  },
-                }));
-                setBackupNotice('Đã cập nhật Tên & Icon');
-                setTimeout(() => setBackupNotice(null), 2000);
-              }}
-              className="px-3 py-1.5 bg-[#E85627] text-white rounded-lg text-xs font-bold cursor-pointer"
+              onClick={openProfileModal}
+              className="w-full bg-white rounded-2xl border border-slate-200/80 shadow-xs p-4 flex items-center gap-3.5 hover:border-[#FAD4C5] active:scale-[0.995] transition-all cursor-pointer text-left"
             >
-              Áp dụng
+              <img
+                src={resolvedAvatar}
+                alt={displayName}
+                onError={() => {
+                  if (!customAvatarUrl && userPhotoUrl) setAvatarLoadFailed(true);
+                }}
+                referrerPolicy="no-referrer"
+                className="w-14 h-14 rounded-full object-cover ring-2 ring-[#FAD4C5] bg-slate-100 shrink-0"
+              />
+              <div className="min-w-0 flex-1">
+                <div className="text-[17px] font-bold text-[#E85627] truncate leading-snug">
+                  {displayName || 'Người dùng'}
+                </div>
+                <div className="text-xs text-slate-500 mt-0.5 truncate">
+                  {isSignedIn && userEmail ? userEmail : 'Khách'}
+                </div>
+              </div>
+              <ChevronRight className="w-5 h-5 text-slate-400 shrink-0" />
             </button>
-          </div>
-        </div>
 
-        {/* 4-digit PIN Lock */}
-        <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-xs font-bold text-slate-800">
-            <Lock className="w-4 h-4 text-[#E85627]" />
-            <span>
-              Khóa PIN Ghi chú riêng tư ({hubData.pinHash ? 'Đang bật' : 'Chưa đặt'})
-            </span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            {hubData.pinHash ? (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setPinDialog('verify-change')}
-                  className="px-2.5 py-1 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 cursor-pointer"
-                >
-                  Đổi PIN
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPinDialog('verify-off')}
-                  className="px-2.5 py-1 bg-rose-50 border border-rose-200 rounded-lg text-xs font-semibold text-rose-700 cursor-pointer"
-                >
-                  Tắt PIN
-                </button>
-              </>
+            {/* 2. Sync Banner Card */}
+            {isSignedIn ? (
+              <div className="rounded-2xl p-4 bg-gradient-to-r from-[#241B17] via-[#2F211B] to-[#3B271D] text-white shadow-sm border border-[#E85627]/25 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-[15px] font-bold tracking-tight">Tài khoản Google</div>
+                  <div className="text-xs text-amber-100/80 mt-0.5">
+                    {isSyncing ? 'Đang đồng bộ...' : 'Dữ liệu tự động đồng bộ'}
+                  </div>
+                </div>
+                <div className="w-10 h-10 rounded-xl bg-white/10 border border-white/15 flex items-center justify-center text-[#F79A2E] shrink-0">
+                  {isSyncing ? (
+                    <Loader2 className="w-5 h-5 animate-spin" />
+                  ) : (
+                    <Cloud className="w-5 h-5" />
+                  )}
+                </div>
+              </div>
             ) : (
+              <div className="rounded-2xl p-4 bg-gradient-to-r from-[#E85627] via-[#EF6D25] to-[#F79A2E] text-white shadow-sm flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-[15px] font-bold tracking-tight">Đồng bộ dữ liệu</div>
+                  <div className="text-xs text-white/90 mt-0.5 leading-snug">
+                    Đăng nhập Google để lưu sang máy khác
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void onGoogleSignIn()}
+                  disabled={isSigningIn}
+                  className="px-3.5 h-9 rounded-xl bg-white/20 hover:bg-white/30 active:scale-95 backdrop-blur-xs border border-white/35 text-white text-xs font-bold shrink-0 inline-flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-60"
+                >
+                  {isSigningIn ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <CloudUpload className="w-3.5 h-3.5" />
+                  )}
+                  <span>{isSigningIn ? 'Đang mở...' : 'Đăng nhập'}</span>
+                </button>
+              </div>
+            )}
+
+            {authError && !isSignedIn && (
+              <div className="px-3.5 py-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium">
+                {authError}
+              </div>
+            )}
+
+            {/* 3. Two-Column Quick Action Row */}
+            <div className="grid grid-cols-2 gap-3">
               <button
                 type="button"
-                onClick={() => setPinDialog('set')}
-                className="px-3 py-1 bg-slate-900 text-white rounded-lg text-xs font-bold cursor-pointer"
+                onClick={() => navigateSubView('defaults')}
+                className="bg-white rounded-2xl border border-slate-200/80 shadow-xs px-4 py-3.5 flex items-center gap-2.5 hover:border-[#FAD4C5] active:scale-[0.985] transition-all cursor-pointer text-left"
               >
-                Đặt PIN 4 số
+                <Sliders className="w-5 h-5 text-[#E85627] shrink-0" />
+                <span className="text-sm font-bold text-slate-900">Mặc định</span>
               </button>
-            )}
-          </div>
-        </div>
 
-        {/* 30-day Trash */}
-        {(() => {
-          const trashItems: { kind: string; id: string; title: string; deletedAt: number }[] = [
-            ...hubData.notes.filter((x) => x.deletedAt).map((x) => ({ kind: 'notes', id: x.id, title: x.title || 'Ghi chú', deletedAt: x.deletedAt! })),
-            ...hubData.deadlines.filter((x) => x.deletedAt).map((x) => ({ kind: 'deadlines', id: x.id, title: x.title, deletedAt: x.deletedAt! })),
-            ...hubData.events.filter((x) => x.deletedAt).map((x) => ({ kind: 'events', id: x.id, title: x.title, deletedAt: x.deletedAt! })),
-            ...hubData.reminders.filter((x) => x.deletedAt).map((x) => ({ kind: 'reminders', id: x.id, title: x.title, deletedAt: x.deletedAt! })),
-            ...hubData.docs.filter((x) => x.deletedAt).map((x) => ({ kind: 'docs', id: x.id, title: x.title, deletedAt: x.deletedAt! })),
-          ].sort((a, b) => b.deletedAt - a.deletedAt);
+              <button
+                type="button"
+                onClick={() => navigateSubView('security')}
+                className="bg-white rounded-2xl border border-slate-200/80 shadow-xs px-4 py-3.5 flex items-center gap-2.5 hover:border-[#FAD4C5] active:scale-[0.985] transition-all cursor-pointer text-left"
+              >
+                <ShieldCheck className="w-5 h-5 text-[#E85627] shrink-0" />
+                <span className="text-sm font-bold text-slate-900">Bảo mật</span>
+              </button>
+            </div>
 
-          const restoreItem = (kind: string, id: string) => {
-            onUpdateHubData((prev) => ({
-              ...prev,
-              [kind]: (prev as any)[kind].map((item: any) =>
-                item.id === id ? { ...item, deletedAt: undefined } : item
-              ),
-            }));
-          };
+            {/* 4. Grouped App Settings Card */}
+            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+              <div className="px-4 pt-4 pb-2 text-[15px] font-bold text-slate-900">
+                Cài đặt ứng dụng
+              </div>
 
-          const permanentDelete = (kind: string, id: string) => {
-            onUpdateHubData((prev) => ({
-              ...prev,
-              [kind]: (prev as any)[kind].filter((item: any) => item.id !== id),
-            }));
-          };
+              <div className="divide-y divide-slate-100">
+                <button
+                  type="button"
+                  onClick={openBrandModal}
+                  className="w-full px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-slate-50 active:bg-slate-100/80 transition-colors cursor-pointer text-left"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <Palette className="w-5 h-5 text-slate-600 shrink-0" />
+                    <span className="text-sm font-medium text-slate-800 truncate">
+                      Tên &amp; biểu tượng app
+                    </span>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                </button>
 
-          const emptyTrash = () => {
-            onUpdateHubData((prev) => ({
-              ...prev,
-              notes: prev.notes.filter((x) => !x.deletedAt),
-              deadlines: prev.deadlines.filter((x) => !x.deletedAt),
-              events: prev.events.filter((x) => !x.deletedAt),
-              reminders: prev.reminders.filter((x) => !x.deletedAt),
-              docs: prev.docs.filter((x) => !x.deletedAt),
-            }));
-          };
+                <button
+                  type="button"
+                  onClick={openLoginBgModal}
+                  className="w-full px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-slate-50 active:bg-slate-100/80 transition-colors cursor-pointer text-left"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <ImageIcon className="w-5 h-5 text-slate-600 shrink-0" />
+                    <span className="text-sm font-medium text-slate-800 truncate">
+                      Ảnh nền đăng nhập
+                    </span>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                </button>
 
-          return (
-            <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs font-bold text-slate-800">
-                  <Trash2 className="w-4 h-4 text-slate-600" />
-                  <span>Thùng rác 30 ngày ({trashItems.length})</span>
+                <button
+                  type="button"
+                  onClick={() => navigateSubView('trash')}
+                  className="w-full px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-slate-50 active:bg-slate-100/80 transition-colors cursor-pointer text-left"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <Trash2 className="w-5 h-5 text-slate-600 shrink-0" />
+                    <span className="text-sm font-medium text-slate-800 truncate">
+                      Thùng rác 30 ngày
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {trashItems.length > 0 && (
+                      <span className="text-xs font-bold text-slate-400 font-mono-num">
+                        {trashItems.length}
+                      </span>
+                    )}
+                    <ChevronRight className="w-4 h-4 text-slate-400" />
+                  </div>
+                </button>
+              </div>
+            </div>
+
+            {/* 5. Sign Out Button */}
+            <button
+              type="button"
+              onClick={() => setActiveModal('logoutConfirm')}
+              className="w-full h-12 rounded-2xl bg-white hover:bg-rose-50 active:scale-[0.99] border border-rose-200 text-rose-600 font-bold text-sm flex items-center justify-center gap-2 shadow-xs transition-all cursor-pointer"
+            >
+              <LogOut className="w-4 h-4" />
+              <span>Đăng xuất</span>
+            </button>
+          </motion.div>
+        )}
+
+        {/* LEVEL 2: Fund Defaults */}
+        {subView === 'defaults' && (
+          <motion.div
+            key="settings-defaults"
+            initial={{ opacity: 0, x: 14 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: 14 }}
+            transition={{ duration: 0.16 }}
+            className="space-y-3.5"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => navigateSubView('root')}
+                className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-800 hover:text-[#E85627] transition-colors cursor-pointer py-1"
+              >
+                <ChevronLeft className="w-5 h-5" />
+                <span>Cài đặt quỹ mặc định</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveModal('resetDefaultsConfirm')}
+                className="px-3 py-1.5 bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Mặc định gốc</span>
+              </button>
+            </div>
+
+            <form
+              onSubmit={handleSaveDefaults}
+              className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-4 space-y-5"
+            >
+              {/* House Rent */}
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-3">
+                <div className="flex items-center gap-2 text-slate-900 font-bold text-sm">
+                  <ReceiptText className="w-4 h-4 text-[#E85627]" />
+                  <span>Tiền nhà cố định</span>
                 </div>
-                <div className="flex items-center gap-2">
-                  {trashItems.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={emptyTrash}
-                      className="text-xs font-semibold text-rose-600 cursor-pointer"
+
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                  <div className="sm:col-span-7">
+                    <label
+                      htmlFor="house-rent-setting"
+                      className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1"
                     >
-                      Dọn sạch
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => setShowTrash((v) => !v)}
-                    className="px-2.5 py-1 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 cursor-pointer"
-                  >
-                    {showTrash ? 'Ẩn' : 'Mở'}
-                  </button>
+                      Số tiền (VNĐ)
+                    </label>
+                    <div className="relative">
+                      <input
+                        id="house-rent-setting"
+                        type="text"
+                        inputMode="numeric"
+                        value={houseRentInput}
+                        onChange={(e) => {
+                          setHouseRentInput(formatInputNumber(e.target.value));
+                          setSaveSuccess(false);
+                          setRentError(null);
+                        }}
+                        className="w-full pl-3.5 pr-9 py-2 bg-white border border-slate-300 rounded-xl text-base font-bold text-slate-900 font-mono-num focus:border-[#E85627] focus:outline-none"
+                        placeholder="2.500.000"
+                      />
+                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">
+                        ₫
+                      </span>
+                    </div>
+                    {rawHouseRent > 0 && (
+                      <div className="mt-1 text-[11px] text-[#E85627] font-medium">
+                        {numberToVietnameseWords(rawHouseRent)}
+                      </div>
+                    )}
+                    {rentError && (
+                      <div className="mt-1 text-[11px] text-rose-600 font-semibold">
+                        {rentError}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="sm:col-span-5">
+                    <label
+                      htmlFor="house-rent-storage"
+                      className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1"
+                    >
+                      Nơi lưu trữ
+                    </label>
+                    <input
+                      id="house-rent-storage"
+                      type="text"
+                      list="storage-options"
+                      value={houseRentStorage}
+                      onChange={(e) => {
+                        setHouseRentStorage(e.target.value);
+                        setSaveSuccess(false);
+                      }}
+                      placeholder="SHB"
+                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm font-bold text-slate-900 focus:border-[#E85627] focus:outline-none"
+                    />
+                  </div>
                 </div>
               </div>
 
-              {showTrash && (
-                <div className="space-y-1.5 pt-1">
-                  {trashItems.length === 0 ? (
-                    <div className="text-xs text-slate-400">Thùng rác trống.</div>
-                  ) : (
-                    trashItems.map((item) => {
-                      const daysLeft = Math.max(
-                        1,
-                        30 - Math.floor((Date.now() - item.deletedAt) / (1000 * 60 * 60 * 24))
-                      );
-                      return (
-                        <div
-                          key={`${item.kind}-${item.id}`}
-                          className="bg-white border border-slate-200 rounded-lg p-2 flex items-center justify-between gap-2 text-xs"
-                        >
-                          <div className="min-w-0">
-                            <div className="font-bold text-slate-800 truncate">{item.title}</div>
-                            <div className="text-[10px] text-slate-400">Còn {daysLeft} ngày</div>
-                          </div>
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => restoreItem(item.kind, item.id)}
-                              className="px-2 py-1 bg-[#FFF3EE] text-[#E85627] rounded font-bold text-[11px] cursor-pointer"
-                            >
-                              Khôi phục
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => permanentDelete(item.kind, item.id)}
-                              className="p-1 text-rose-500 cursor-pointer"
-                              title="Xóa ngay"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })
-                  )}
+              {/* Percentage Allocation */}
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-slate-900 font-bold text-sm">
+                    <Percent className="w-4 h-4 text-[#F79A2E]" />
+                    <span>Tỷ lệ {funds.length} quỹ</span>
+                  </div>
+
+                  <span
+                    className={`px-2.5 py-0.5 rounded-lg text-xs font-bold font-mono-num inline-flex items-center gap-1.5 ${
+                      isValid100Percent
+                        ? 'bg-[#FFF3EE] text-[#C94218] border border-[#FAD4C5]'
+                        : 'bg-rose-100 text-rose-800 border border-rose-300'
+                    }`}
+                  >
+                    {isValid100Percent ? (
+                      <>
+                        <CheckCircle2 className="w-3.5 h-3.5 text-[#E85627]" />
+                        <span>Tổng 100%</span>
+                      </>
+                    ) : (
+                      <>
+                        <AlertTriangle className="w-3.5 h-3.5 text-rose-600" />
+                        <span>
+                          {currentTotalPercent}% (
+                          {differenceFrom100 > 0
+                            ? `thiếu ${differenceFrom100}%`
+                            : `thừa ${Math.abs(differenceFrom100)}%`}
+                          )
+                        </span>
+                      </>
+                    )}
+                  </span>
                 </div>
+
+                <datalist id="storage-options">
+                  {COMMON_STORAGE_OPTIONS.map((opt) => (
+                    <option key={opt} value={opt} />
+                  ))}
+                </datalist>
+
+                <div className="space-y-2">
+                  {funds.map((fund) => (
+                    <div
+                      key={fund.id}
+                      className="bg-slate-50/70 border border-slate-200 rounded-xl p-3 flex flex-col gap-2.5"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div
+                          className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                            fund.id === 'laptop'
+                              ? 'bg-[#FFF8EB] text-[#D97706]'
+                              : fund.id === 'parents'
+                              ? 'bg-[#FFF3EE] text-[#E85627]'
+                              : fund.id === 'essential'
+                              ? 'bg-amber-100 text-amber-700'
+                              : fund.id === 'savings'
+                              ? 'bg-orange-100 text-[#C94218]'
+                              : fund.id === 'incidentals'
+                              ? 'bg-sky-100 text-sky-700'
+                              : 'bg-purple-100 text-purple-700'
+                          }`}
+                        >
+                          <FundIcon name={fund.iconName} className="w-4 h-4" />
+                        </div>
+                        <div className="font-bold text-slate-900 text-xs truncate">
+                          {fund.name}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          list="storage-options"
+                          value={fund.storageLocation || ''}
+                          onChange={(e) => handleStorageLocationChange(fund.id, e.target.value)}
+                          placeholder="Nơi lưu trữ"
+                          className="flex-1 min-w-0 px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-800 focus:border-[#E85627] focus:outline-none"
+                        />
+                        <div className="relative w-20 shrink-0">
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            value={fund.percentage}
+                            onChange={(e) => handlePercentageChange(fund.id, e.target.value)}
+                            className="w-full pl-2 pr-6 py-1.5 bg-white border border-slate-200 rounded-lg text-right font-bold text-slate-900 font-mono-num text-xs focus:border-[#E85627] focus:outline-none"
+                          />
+                          <span className="absolute right-2 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">
+                            %
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {saveSuccess && (
+                  <div className="p-3 bg-[#FFF3EE] border border-[#FAD4C5] rounded-xl text-[#C94218] text-xs flex items-center gap-2 font-semibold">
+                    <CheckCircle2 className="w-4 h-4 text-[#E85627] shrink-0" />
+                    <span>Đã lưu cài đặt mặc định.</span>
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="submit"
+                disabled={!isValid100Percent}
+                className={`w-full h-11 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition-all ${
+                  isValid100Percent
+                    ? 'bg-gradient-to-r from-[#E85627] to-[#F79A2E] text-white cursor-pointer shadow-xs'
+                    : 'bg-slate-200 text-slate-400 cursor-not-allowed'
+                }`}
+              >
+                <Save className="w-4 h-4" />
+                <span>Lưu cài đặt</span>
+              </button>
+            </form>
+          </motion.div>
+        )}
+
+        {/* LEVEL 2: Security */}
+        {subView === 'security' && (
+          <motion.div
+            key="settings-security"
+            initial={{ opacity: 0, x: 14 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: 14 }}
+            transition={{ duration: 0.16 }}
+            className="space-y-3.5"
+          >
+            <button
+              type="button"
+              onClick={() => navigateSubView('root')}
+              className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-800 hover:text-[#E85627] transition-colors cursor-pointer py-1"
+            >
+              <ChevronLeft className="w-5 h-5" />
+              <span>Bảo mật</span>
+            </button>
+
+            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-4 space-y-4">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-[#FFF3EE] text-[#E85627] flex items-center justify-center shrink-0">
+                  <Lock className="w-5 h-5" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-bold text-slate-900">
+                    Khóa PIN ghi chú riêng tư
+                  </div>
+                  <div className="text-xs text-slate-500 mt-0.5">
+                    {hubData.pinHash
+                      ? 'Đang bật mã PIN 4 số.'
+                      : 'Chưa đặt mã PIN bảo vệ ghi chú.'}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                {hubData.pinHash ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setPinDialog('verify-change')}
+                      className="flex-1 h-10 rounded-xl bg-slate-900 text-white text-xs font-bold cursor-pointer"
+                    >
+                      Đổi mã PIN
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPinDialog('verify-off')}
+                      className="flex-1 h-10 rounded-xl bg-rose-50 border border-rose-200 text-rose-600 text-xs font-bold cursor-pointer"
+                    >
+                      Tắt mã PIN
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setPinDialog('set')}
+                    className="w-full h-11 rounded-xl bg-gradient-to-r from-[#E85627] to-[#F79A2E] text-white text-sm font-bold cursor-pointer"
+                  >
+                    Đặt mã PIN 4 số
+                  </button>
+                )}
+              </div>
+            </div>
+          </motion.div>
+        )}
+
+        {/* LEVEL 2: Trash */}
+        {subView === 'trash' && (
+          <motion.div
+            key="settings-trash"
+            initial={{ opacity: 0, x: 14 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: 14 }}
+            transition={{ duration: 0.16 }}
+            className="space-y-3.5"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => navigateSubView('root')}
+                className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-800 hover:text-[#E85627] transition-colors cursor-pointer py-1"
+              >
+                <ChevronLeft className="w-5 h-5" />
+                <span>Thùng rác 30 ngày ({trashItems.length})</span>
+              </button>
+
+              {trashItems.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setActiveModal('emptyTrashConfirm')}
+                  className="px-3 py-1.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-600 text-xs font-bold cursor-pointer"
+                >
+                  Dọn sạch
+                </button>
               )}
             </div>
-          );
-        })()}
 
-        {backupNotice && (
-          <div className="text-xs font-semibold text-[#C94218] bg-[#FFF3EE] border border-[#FAD4C5] rounded-lg px-3 py-2">
-            {backupNotice}
-          </div>
+            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-3.5 space-y-2">
+              {trashItems.length === 0 ? (
+                <div className="py-10 text-center text-xs text-slate-400">
+                  Thùng rác đang trống.
+                </div>
+              ) : (
+                trashItems.map((item) => {
+                  const daysLeft = Math.max(
+                    1,
+                    30 - Math.floor((Date.now() - item.deletedAt) / (1000 * 60 * 60 * 24))
+                  );
+                  return (
+                    <div
+                      key={`${item.kind}-${item.id}`}
+                      className="bg-slate-50 border border-slate-200 rounded-xl p-3 flex items-center justify-between gap-2.5"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-slate-800 truncate">
+                          {item.title}
+                        </div>
+                        <div className="text-[11px] text-slate-400 mt-0.5">
+                          Còn {daysLeft} ngày
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => restoreTrashItem(item.kind, item.id)}
+                          className="px-2.5 py-1.5 bg-[#FFF3EE] text-[#E85627] rounded-lg font-bold text-xs cursor-pointer"
+                        >
+                          Khôi phục
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => permanentDeleteTrashItem(item.kind, item.id)}
+                          className="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg cursor-pointer"
+                          aria-label="Xóa vĩnh viễn"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </motion.div>
         )}
-      </div>
+      </AnimatePresence>
 
+      {/* Hidden file inputs */}
+      <input
+        ref={avatarInputRef}
+        type="file"
+        accept="image/*"
+        onChange={(e) => void handleAvatarSelected(e)}
+        className="hidden"
+      />
+      <input
+        ref={bgInputRef}
+        type="file"
+        accept="image/*"
+        onChange={(e) => void handleBgSelected(e)}
+        className="hidden"
+      />
+
+      {/* Toast */}
+      <AnimatePresence>
+        {toast && (
+          <motion.div
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 12 }}
+            className="fixed bottom-24 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold shadow-lg whitespace-nowrap"
+          >
+            {toast}
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Bottom Sheet Modals */}
+      <AnimatePresence>
+        {activeModal && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+            onClick={() => {
+              if (!isSigningOut && !isProcessingAvatar && !isProcessingBg) {
+                setActiveModal(null);
+              }
+            }}
+          >
+            <motion.div
+              initial={{ y: 50, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={{ y: 50, opacity: 0 }}
+              transition={{ duration: 0.2 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full sm:max-w-sm bg-white rounded-t-3xl sm:rounded-3xl p-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] shadow-2xl space-y-4"
+            >
+              {/* Modal: Profile */}
+              {activeModal === 'profile' && (
+                <form onSubmit={handleSaveProfile} className="space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-base font-bold text-slate-900">Hồ sơ cá nhân</h2>
+                    <button
+                      type="button"
+                      onClick={() => setActiveModal(null)}
+                      className="w-8 h-8 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <div className="flex flex-col items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => avatarInputRef.current?.click()}
+                      disabled={isProcessingAvatar}
+                      className="relative group cursor-pointer"
+                    >
+                      <img
+                        src={draftAvatar || (userPhotoUrl && !avatarLoadFailed ? userPhotoUrl : APP_LOGO_URL)}
+                        alt="Ảnh đại diện"
+                        referrerPolicy="no-referrer"
+                        className="w-20 h-20 rounded-full object-cover ring-2 ring-[#FAD4C5] bg-slate-100"
+                      />
+                      <span className="absolute bottom-0 right-0 w-7 h-7 rounded-full bg-[#E85627] text-white flex items-center justify-center ring-2 ring-white shadow-xs">
+                        {isProcessingAvatar ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Camera className="w-3.5 h-3.5" />
+                        )}
+                      </span>
+                    </button>
+
+                    {draftAvatar && (
+                      <button
+                        type="button"
+                        onClick={() => setDraftAvatar('')}
+                        className="text-xs font-semibold text-slate-500 hover:text-slate-800 cursor-pointer"
+                      >
+                        Dùng ảnh mặc định
+                      </button>
+                    )}
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="profile-display-name"
+                      className="block text-xs font-bold text-slate-700 mb-1.5"
+                    >
+                      Tên hiển thị
+                    </label>
+                    <input
+                      id="profile-display-name"
+                      type="text"
+                      maxLength={80}
+                      value={draftName}
+                      onChange={(e) => {
+                        setDraftName(e.target.value);
+                        setProfileError(null);
+                      }}
+                      placeholder="Nhập tên của bạn..."
+                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-900 focus:bg-white focus:border-[#E85627] focus:outline-none"
+                    />
+                  </div>
+
+                  {profileError && (
+                    <div className="px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium">
+                      {profileError}
+                    </div>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={isProcessingAvatar}
+                    className="w-full h-11 rounded-xl bg-gradient-to-r from-[#E85627] to-[#F79A2E] text-white text-sm font-bold cursor-pointer disabled:opacity-60"
+                  >
+                    Lưu thay đổi
+                  </button>
+                </form>
+              )}
+
+              {/* Modal: Brand */}
+              {activeModal === 'brand' && (
+                <form onSubmit={handleSaveBrand} className="space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-base font-bold text-slate-900">
+                      Tên &amp; biểu tượng app
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => setActiveModal(null)}
+                      className="w-8 h-8 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setDraftBrandMode('logo')}
+                      className={`p-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-all ${
+                        draftBrandMode === 'logo'
+                          ? 'bg-[#FFF3EE] border-[#E85627] text-[#C94218]'
+                          : 'bg-slate-50 border-slate-200 text-slate-600'
+                      }`}
+                    >
+                      <img
+                        src={APP_LOGO_URL}
+                        alt=""
+                        className="w-5 h-5 rounded-md object-cover"
+                      />
+                      <span>Logo ứng dụng</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setDraftBrandMode('emoji')}
+                      className={`p-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-all ${
+                        draftBrandMode === 'emoji'
+                          ? 'bg-[#FFF3EE] border-[#E85627] text-[#C94218]'
+                          : 'bg-slate-50 border-slate-200 text-slate-600'
+                      }`}
+                    >
+                      <span className="text-base leading-none">{draftBrandEmoji || '💰'}</span>
+                      <span>Biểu tượng Emoji</span>
+                    </button>
+                  </div>
+
+                  {draftBrandMode === 'emoji' && (
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                        Emoji
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={4}
+                        value={draftBrandEmoji}
+                        onChange={(e) => setDraftBrandEmoji(e.target.value)}
+                        placeholder="💰"
+                        className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-base text-center font-semibold focus:bg-white focus:border-[#E85627] focus:outline-none"
+                      />
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                      Tên ứng dụng
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={80}
+                      value={draftBrandName}
+                      onChange={(e) => setDraftBrandName(e.target.value)}
+                      placeholder="Hũ Tài Chính"
+                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-900 focus:bg-white focus:border-[#E85627] focus:outline-none"
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    className="w-full h-11 rounded-xl bg-gradient-to-r from-[#E85627] to-[#F79A2E] text-white text-sm font-bold cursor-pointer"
+                  >
+                    Áp dụng
+                  </button>
+                </form>
+              )}
+
+              {/* Modal: Login Background */}
+              {activeModal === 'loginBg' && (
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-base font-bold text-slate-900">Ảnh nền đăng nhập</h2>
+                    <button
+                      type="button"
+                      onClick={() => setActiveModal(null)}
+                      disabled={isProcessingBg}
+                      className="w-8 h-8 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <div className="w-full h-44 rounded-2xl overflow-hidden bg-slate-900 border border-slate-200">
+                    <img
+                      src={loginBgUrl || DEFAULT_LOGIN_BG_URL}
+                      alt="Xem trước ảnh nền"
+                      className={
+                        loginBgUrl
+                          ? 'w-full h-full object-cover object-center'
+                          : 'w-full h-full object-cover object-[center_45%] scale-[1.24]'
+                      }
+                    />
+                  </div>
+
+                  {bgError && (
+                    <div className="px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium">
+                      {bgError}
+                    </div>
+                  )}
+
+                  <div className="space-y-2">
+                    <button
+                      type="button"
+                      onClick={() => bgInputRef.current?.click()}
+                      disabled={isProcessingBg}
+                      className="w-full h-11 rounded-xl bg-gradient-to-r from-[#E85627] to-[#F79A2E] text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                    >
+                      {isProcessingBg ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                          <span>Đang xử lý ảnh...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Upload className="w-4 h-4" />
+                          <span>Chọn ảnh từ thiết bị</span>
+                        </>
+                      )}
+                    </button>
+
+                    {loginBgUrl && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onChangeLoginBg('');
+                          setActiveModal(null);
+                          showToast('Đã khôi phục ảnh nền mặc định');
+                        }}
+                        disabled={isProcessingBg}
+                        className="w-full h-11 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
+                      >
+                        <RotateCcw className="w-4 h-4" />
+                        <span>Khôi phục ảnh mặc định</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Modal: Logout Confirm */}
+              {activeModal === 'logoutConfirm' && (
+                <div className="space-y-4">
+                  <div className="space-y-1.5">
+                    <h2 className="text-base font-bold text-slate-900">Đăng xuất?</h2>
+                    <p className="text-xs text-slate-500 leading-relaxed">
+                      {isSignedIn
+                        ? 'Bạn sẽ quay lại màn hình đăng nhập. Dữ liệu đã đồng bộ vẫn được lưu an toàn trong tài khoản Google.'
+                        : 'Bạn sẽ quay lại màn hình đăng nhập. Dữ liệu hiện tại trên thiết bị này vẫn được giữ nguyên.'}
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setActiveModal(null)}
+                      disabled={isSigningOut}
+                      className="h-11 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold cursor-pointer"
+                    >
+                      Hủy
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void confirmSignOut()}
+                      disabled={isSigningOut}
+                      className="h-11 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                    >
+                      {isSigningOut && <Loader2 className="w-4 h-4 animate-spin" />}
+                      <span>Đăng xuất</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Modal: Reset Defaults Confirm */}
+              {activeModal === 'resetDefaultsConfirm' && (
+                <div className="space-y-4">
+                  <div className="space-y-1.5">
+                    <h2 className="text-base font-bold text-slate-900">
+                      Khôi phục mặc định gốc?
+                    </h2>
+                    <p className="text-xs text-slate-500 leading-relaxed">
+                      Tiền nhà và tỷ lệ 6 quỹ sẽ được đặt lại theo cấu hình ban đầu.
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setActiveModal(null)}
+                      className="h-11 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold cursor-pointer"
+                    >
+                      Hủy
+                    </button>
+                    <button
+                      type="button"
+                      onClick={confirmResetDefaults}
+                      className="h-11 rounded-xl bg-[#E85627] hover:bg-[#D1481C] text-white text-sm font-bold cursor-pointer"
+                    >
+                      Khôi phục
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Modal: Empty Trash Confirm */}
+              {activeModal === 'emptyTrashConfirm' && (
+                <div className="space-y-4">
+                  <div className="space-y-1.5">
+                    <h2 className="text-base font-bold text-slate-900">Dọn sạch thùng rác?</h2>
+                    <p className="text-xs text-slate-500 leading-relaxed">
+                      Tất cả {trashItems.length} mục trong thùng rác sẽ bị xóa vĩnh viễn và không
+                      thể khôi phục.
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setActiveModal(null)}
+                      className="h-11 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold cursor-pointer"
+                    >
+                      Hủy
+                    </button>
+                    <button
+                      type="button"
+                      onClick={confirmEmptyTrash}
+                      className="h-11 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-bold cursor-pointer"
+                    >
+                      Xóa tất cả
+                    </button>
+                  </div>
+                </div>
+              )}
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* PIN Modal */}
       {pinDialog && (
         <PinModal
           title={
@@ -567,6 +1360,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
             if (pinDialog === 'set') {
               onUpdateHubData((prev) => ({ ...prev, pinHash: entered }));
               setPinDialog(null);
+              showToast('Đã lưu mã PIN');
               return true;
             }
             if (entered !== hubData.pinHash) return false;
@@ -576,6 +1370,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
             }
             onUpdateHubData((prev) => ({ ...prev, pinHash: null }));
             setPinDialog(null);
+            showToast('Đã tắt mã PIN');
             return true;
           }}
           onClose={() => setPinDialog(null)}

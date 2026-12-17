@@ -1,0 +1,470 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 4.1: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function parentUserOwned(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId)) &&
+        get(/databases/$(database)/documents/users/$(userId)).data.ownerId == request.auth.uid;
+    }
+
+    function isValidMapList(items, maxLen) {
+      return items is list &&
+        items.size() <= maxLen &&
+        (items.size() == 0 || items[0] is map);
+    }
+
+    function isValidOptionalPhotoUrl(val) {
+      return val is string &&
+        val.size() <= 1024 &&
+        (val == '' || val.matches('^https?://.*$'));
+    }
+
+    function isValidIsoDate(val) {
+      return val is string &&
+        val.size() == 10 &&
+        val.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidOptionalEmail(val) {
+      return val is string &&
+        val.size() <= 160 &&
+        (val == '' || val.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$'));
+    }
+
+    function isValidCreateTimestamps(data) {
+      return data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        data.createdAt == request.time &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidUpdateTimestamps() {
+      return incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt is timestamp &&
+        incoming().updatedAt == request.time;
+    }
+
+    // --- Validation Blueprints (never access existing()/diff()) ---
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'displayName', 'email', 'photoUrl',
+          'brandName', 'brandEmoji', 'brandAvatarMode', 'pinHash',
+          'houseRent', 'houseRentStorage', 'funds', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'displayName', 'email', 'photoUrl',
+          'brandName', 'brandEmoji', 'brandAvatarMode', 'pinHash',
+          'houseRent', 'houseRentStorage', 'funds', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == userId &&
+        data.ownerId == request.auth.uid &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        isValidOptionalEmail(data.email) &&
+        isValidOptionalPhotoUrl(data.photoUrl) &&
+        data.brandName is string && data.brandName.size() >= 1 && data.brandName.size() <= 80 &&
+        data.brandEmoji is string && data.brandEmoji.size() <= 8 &&
+        data.brandAvatarMode is string && data.brandAvatarMode in ['logo', 'emoji'] &&
+        data.pinHash is string && data.pinHash.size() <= 16 &&
+        data.houseRent is number && data.houseRent >= 0 && data.houseRent <= 1000000000000 &&
+        data.houseRentStorage is string && data.houseRentStorage.size() <= 80 &&
+        isValidMapList(data.funds, 20) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAllocationRecord(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'recordTimestamp', 'formattedDate', 'totalIncome',
+          'houseRent', 'houseRentStorage', 'remainingIncome', 'allocations',
+          'quickTransferTotal', 'note', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'recordTimestamp', 'formattedDate', 'totalIncome',
+          'houseRent', 'houseRentStorage', 'remainingIncome', 'allocations',
+          'quickTransferTotal', 'note', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == userId &&
+        data.ownerId == request.auth.uid &&
+        data.recordTimestamp is string && data.recordTimestamp.size() >= 1 && data.recordTimestamp.size() <= 64 &&
+        data.formattedDate is string && data.formattedDate.size() >= 1 && data.formattedDate.size() <= 64 &&
+        data.totalIncome is number && data.totalIncome >= 0 && data.totalIncome <= 1000000000000 &&
+        data.houseRent is number && data.houseRent >= 0 && data.houseRent <= 1000000000000 &&
+        data.houseRentStorage is string && data.houseRentStorage.size() <= 80 &&
+        data.remainingIncome is number && data.remainingIncome >= -1000000000000 && data.remainingIncome <= 1000000000000 &&
+        isValidMapList(data.allocations, 20) &&
+        data.quickTransferTotal is number && data.quickTransferTotal >= 0 && data.quickTransferTotal <= 1000000000000 &&
+        data.note is string && data.note.size() <= 500 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBudgetSession(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'sessionDate', 'budgetAmount',
+          'entries', 'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'title', 'sessionDate', 'budgetAmount',
+          'entries', 'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == userId &&
+        data.ownerId == request.auth.uid &&
+        data.title is string && data.title.size() <= 160 &&
+        isValidIsoDate(data.sessionDate) &&
+        data.budgetAmount is number && data.budgetAmount >= 0 && data.budgetAmount <= 1000000000000 &&
+        isValidMapList(data.entries, 300) &&
+        data.clientCreatedAt is string && data.clientCreatedAt.size() <= 64 &&
+        data.clientUpdatedAt is string && data.clientUpdatedAt.size() <= 64 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidNoteItem(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'type', 'content', 'checklist', 'color',
+          'pinned', 'locked', 'clientCreatedAt', 'clientUpdatedAt',
+          'deletedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'title', 'type', 'content', 'checklist', 'color',
+          'pinned', 'locked', 'clientCreatedAt', 'clientUpdatedAt',
+          'deletedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == userId &&
+        data.ownerId == request.auth.uid &&
+        data.title is string && data.title.size() <= 200 &&
+        data.type is string && data.type in ['note', 'checklist'] &&
+        data.content is string && data.content.size() <= 10000 &&
+        isValidMapList(data.checklist, 200) &&
+        data.color is string && data.color in ['default', 'red', 'amber', 'sky'] &&
+        data.pinned is bool &&
+        data.locked is bool &&
+        data.clientCreatedAt is string && data.clientCreatedAt.size() <= 64 &&
+        data.clientUpdatedAt is string && data.clientUpdatedAt.size() <= 64 &&
+        data.deletedAt is number && data.deletedAt >= 0 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDeadlineItem(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'subject', 'dueDate', 'completed',
+          'clientCreatedAt', 'deletedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'title', 'subject', 'dueDate', 'completed',
+          'clientCreatedAt', 'deletedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == userId &&
+        data.ownerId == request.auth.uid &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+        data.subject is string && data.subject.size() <= 120 &&
+        data.dueDate is string && data.dueDate.size() >= 1 && data.dueDate.size() <= 40 &&
+        data.completed is bool &&
+        data.clientCreatedAt is string && data.clientCreatedAt.size() <= 64 &&
+        data.deletedAt is number && data.deletedAt >= 0 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCalendarEventItem(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'date', 'mode', 'repeatYearly', 'note',
+          'icon', 'clientCreatedAt', 'deletedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'title', 'date', 'mode', 'repeatYearly', 'note',
+          'icon', 'clientCreatedAt', 'deletedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == userId &&
+        data.ownerId == request.auth.uid &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+        isValidIsoDate(data.date) &&
+        data.mode is string && data.mode in ['countdown', 'countup'] &&
+        data.repeatYearly is bool &&
+        data.note is string && data.note.size() <= 500 &&
+        data.icon is string && data.icon.size() <= 16 &&
+        data.clientCreatedAt is string && data.clientCreatedAt.size() <= 64 &&
+        data.deletedAt is number && data.deletedAt >= 0 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidReminderItem(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'note', 'remindAt', 'leadMinutes', 'repeat',
+          'enabled', 'lastNotifiedFor', 'clientCreatedAt', 'deletedAt',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'title', 'note', 'remindAt', 'leadMinutes', 'repeat',
+          'enabled', 'lastNotifiedFor', 'clientCreatedAt', 'deletedAt',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == userId &&
+        data.ownerId == request.auth.uid &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+        data.note is string && data.note.size() <= 500 &&
+        data.remindAt is string && data.remindAt.size() >= 1 && data.remindAt.size() <= 40 &&
+        data.leadMinutes is number && data.leadMinutes >= 0 && data.leadMinutes <= 10080 &&
+        data.repeat is string && data.repeat in ['none', 'weekly', 'monthly', 'yearly'] &&
+        data.enabled is bool &&
+        data.lastNotifiedFor is string && data.lastNotifiedFor.size() <= 40 &&
+        data.clientCreatedAt is string && data.clientCreatedAt.size() <= 64 &&
+        data.deletedAt is number && data.deletedAt >= 0 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDocItem(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'url', 'category', 'sourceName',
+          'clientCreatedAt', 'deletedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'title', 'url', 'category', 'sourceName',
+          'clientCreatedAt', 'deletedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == userId &&
+        data.ownerId == request.auth.uid &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+        data.url is string && data.url.size() >= 1 && data.url.size() <= 2048 &&
+        data.category is string && data.category.size() <= 80 &&
+        data.sourceName is string && data.sourceName.size() <= 120 &&
+        data.clientCreatedAt is string && data.clientCreatedAt.size() <= 64 &&
+        data.deletedAt is number && data.deletedAt >= 0 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+    match /users/{userId} {
+      // PII strictly isolated to verified owner; never list user directory
+      allow get: if isVerifiedOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isVerifiedOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        isValidCreateTimestamps(incoming());
+      allow update: if isVerifiedOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().ownerId == existing().ownerId &&
+        isValidUpdateTimestamps() && (
+          // Action: Update identity profile
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoUrl', 'updatedAt']) ||
+          // Action: Update app brand
+          incoming().diff(existing()).affectedKeys().hasOnly(['brandName', 'brandEmoji', 'brandAvatarMode', 'updatedAt']) ||
+          // Action: Update PIN lock
+          incoming().diff(existing()).affectedKeys().hasOnly(['pinHash', 'updatedAt']) ||
+          // Action: Update fund allocation defaults
+          incoming().diff(existing()).affectedKeys().hasOnly(['houseRent', 'houseRentStorage', 'funds', 'updatedAt']) ||
+          // Action: Sync combined owner profile and settings
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName', 'email', 'photoUrl',
+            'brandName', 'brandEmoji', 'brandAvatarMode', 'pinHash',
+            'houseRent', 'houseRentStorage', 'funds', 'updatedAt'
+          ])
+        );
+      allow delete: if isVerifiedOwner(userId) && isValidId(userId);
+
+      match /allocationRecords/{recordId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(recordId) && existing().ownerId == request.auth.uid && parentUserOwned(userId);
+        allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid && parentUserOwned(userId);
+        allow create: if isVerifiedOwner(userId) &&
+          isValidId(recordId) &&
+          isValidAllocationRecord(incoming(), userId) &&
+          isValidCreateTimestamps(incoming()) &&
+          parentUserOwned(userId);
+        allow update: if isVerifiedOwner(userId) &&
+          isValidId(recordId) &&
+          isValidAllocationRecord(incoming(), userId) &&
+          incoming().ownerId == existing().ownerId &&
+          isValidUpdateTimestamps() &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'recordTimestamp', 'formattedDate', 'totalIncome', 'houseRent',
+            'houseRentStorage', 'remainingIncome', 'allocations',
+            'quickTransferTotal', 'note', 'updatedAt'
+          ]) &&
+          parentUserOwned(userId);
+        allow delete: if isVerifiedOwner(userId) && isValidId(recordId) && existing().ownerId == request.auth.uid && parentUserOwned(userId);
+      }
+
+      match /budgetSessions/{sessionId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(sessionId) && existing().ownerId == request.auth.uid && parentUserOwned(userId);
+        allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid && parentUserOwned(userId);
+        allow create: if isVerifiedOwner(userId) &&
+          isValidId(sessionId) &&
+          isValidBudgetSession(incoming(), userId) &&
+          isValidCreateTimestamps(incoming()) &&
+          parentUserOwned(userId);
+        allow update: if isVerifiedOwner(userId) &&
+          isValidId(sessionId) &&
+          isValidBudgetSession(incoming(), userId) &&
+          incoming().ownerId == existing().ownerId &&
+          isValidUpdateTimestamps() && (
+            // Action: Update ticket details or expense entries
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'sessionDate', 'budgetAmount', 'entries', 'clientUpdatedAt', 'updatedAt'
+            ])
+          ) &&
+          parentUserOwned(userId);
+        allow delete: if isVerifiedOwner(userId) && isValidId(sessionId) && existing().ownerId == request.auth.uid && parentUserOwned(userId);
+      }
+
+      match /notes/{noteId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(noteId) && existing().ownerId == request.auth.uid && parentUserOwned(userId);
+        allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid && parentUserOwned(userId);
+        allow create: if isVerifiedOwner(userId) &&
+          isValidId(noteId) &&
+          isValidNoteItem(incoming(), userId) &&
+          isValidCreateTimestamps(incoming()) &&
+          parentUserOwned(userId);
+        allow update: if isVerifiedOwner(userId) &&
+          isValidId(noteId) &&
+          isValidNoteItem(incoming(), userId) &&
+          incoming().ownerId == existing().ownerId &&
+          isValidUpdateTimestamps() && (
+            // Action: Edit note/checklist content or metadata
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'type', 'content', 'checklist', 'color',
+              'pinned', 'locked', 'clientUpdatedAt', 'deletedAt', 'updatedAt'
+            ]) ||
+            // Action: Soft delete / restore
+            incoming().diff(existing()).affectedKeys().hasOnly(['deletedAt', 'updatedAt'])
+          ) &&
+          parentUserOwned(userId);
+        allow delete: if isVerifiedOwner(userId) && isValidId(noteId) && existing().ownerId == request.auth.uid && parentUserOwned(userId);
+      }
+
+      match /deadlines/{deadlineId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(deadlineId) && existing().ownerId == request.auth.uid && parentUserOwned(userId);
+        allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid && parentUserOwned(userId);
+        allow create: if isVerifiedOwner(userId) &&
+          isValidId(deadlineId) &&
+          isValidDeadlineItem(incoming(), userId) &&
+          isValidCreateTimestamps(incoming()) &&
+          parentUserOwned(userId);
+        allow update: if isVerifiedOwner(userId) &&
+          isValidId(deadlineId) &&
+          isValidDeadlineItem(incoming(), userId) &&
+          incoming().ownerId == existing().ownerId &&
+          isValidUpdateTimestamps() && (
+            // Action: Toggle completion
+            incoming().diff(existing()).affectedKeys().hasOnly(['completed', 'updatedAt']) ||
+            // Action: Edit or soft delete / restore
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'subject', 'dueDate', 'completed', 'deletedAt', 'updatedAt'
+            ])
+          ) &&
+          parentUserOwned(userId);
+        allow delete: if isVerifiedOwner(userId) && isValidId(deadlineId) && existing().ownerId == request.auth.uid && parentUserOwned(userId);
+      }
+
+      match /events/{eventId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(eventId) && existing().ownerId == request.auth.uid && parentUserOwned(userId);
+        allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid && parentUserOwned(userId);
+        allow create: if isVerifiedOwner(userId) &&
+          isValidId(eventId) &&
+          isValidCalendarEventItem(incoming(), userId) &&
+          isValidCreateTimestamps(incoming()) &&
+          parentUserOwned(userId);
+        allow update: if isVerifiedOwner(userId) &&
+          isValidId(eventId) &&
+          isValidCalendarEventItem(incoming(), userId) &&
+          incoming().ownerId == existing().ownerId &&
+          isValidUpdateTimestamps() &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'date', 'mode', 'repeatYearly', 'note', 'icon', 'deletedAt', 'updatedAt'
+          ]) &&
+          parentUserOwned(userId);
+        allow delete: if isVerifiedOwner(userId) && isValidId(eventId) && existing().ownerId == request.auth.uid && parentUserOwned(userId);
+      }
+
+      match /reminders/{reminderId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(reminderId) && existing().ownerId == request.auth.uid && parentUserOwned(userId);
+        allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid && parentUserOwned(userId);
+        allow create: if isVerifiedOwner(userId) &&
+          isValidId(reminderId) &&
+          isValidReminderItem(incoming(), userId) &&
+          isValidCreateTimestamps(incoming()) &&
+          parentUserOwned(userId);
+        allow update: if isVerifiedOwner(userId) &&
+          isValidId(reminderId) &&
+          isValidReminderItem(incoming(), userId) &&
+          incoming().ownerId == existing().ownerId &&
+          isValidUpdateTimestamps() && (
+            // Action: Toggle enabled
+            incoming().diff(existing()).affectedKeys().hasOnly(['enabled', 'updatedAt']) ||
+            // Action: Mark notified / advance repeat
+            incoming().diff(existing()).affectedKeys().hasOnly(['remindAt', 'lastNotifiedFor', 'updatedAt']) ||
+            // Action: Edit or soft delete / restore
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'note', 'remindAt', 'leadMinutes', 'repeat',
+              'enabled', 'lastNotifiedFor', 'deletedAt', 'updatedAt'
+            ])
+          ) &&
+          parentUserOwned(userId);
+        allow delete: if isVerifiedOwner(userId) && isValidId(reminderId) && existing().ownerId == request.auth.uid && parentUserOwned(userId);
+      }
+
+      match /docs/{docId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(docId) && existing().ownerId == request.auth.uid && parentUserOwned(userId);
+        allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid && parentUserOwned(userId);
+        allow create: if isVerifiedOwner(userId) &&
+          isValidId(docId) &&
+          isValidDocItem(incoming(), userId) &&
+          isValidCreateTimestamps(incoming()) &&
+          parentUserOwned(userId);
+        allow update: if isVerifiedOwner(userId) &&
+          isValidId(docId) &&
+          isValidDocItem(incoming(), userId) &&
+          incoming().ownerId == existing().ownerId &&
+          isValidUpdateTimestamps() &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'url', 'category', 'sourceName', 'deletedAt', 'updatedAt'
+          ]) &&
+          parentUserOwned(userId);
+        allow delete: if isVerifiedOwner(userId) && isValidId(docId) && existing().ownerId == request.auth.uid && parentUserOwned(userId);
+      }
+    }
+  }
+}

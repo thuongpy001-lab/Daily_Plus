@@ -69,10 +69,18 @@ export const DEFAULT_SETTINGS: AppSettings = {
   funds: DEFAULT_FUNDS,
 };
 
+export const APP_LOGO_URL = '/assets/aistudio/logo_app_019ea5c7.png';
+export const DEFAULT_LOGIN_BG_URL = '/assets/aistudio/image_8437bb9b.png';
+
 export const STORAGE_KEYS = {
   SETTINGS: 'qltc_settings_v1',
   HISTORY: 'qltc_history_v1',
   CURRENT_INPUT: 'qltc_current_input_v1',
   BUDGET_SESSIONS: 'qltc_budget_sessions_v1',
   BUDGET_ACTIVE_SESSION: 'qltc_budget_active_session_v1',
+  BUDGET_IMAGES: 'qltc_budget_images_v1',
+  GUEST_MODE: 'qltc_guest_mode_v1',
+  LOGIN_BG: 'qltc_login_bg_v1',
+  USER_AVATAR: 'qltc_user_avatar_v1',
+  USER_DISPLAY_NAME: 'qltc_user_display_name_v1',
 };
