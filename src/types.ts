@@ -40,3 +40,20 @@ export interface AllocationRecord {
   note?: string;
 }
 
+export interface BudgetEntry {
+  id: string;
+  amount: number; // Exact integer VND, required > 0
+  detail?: string; // Optional note
+  createdAt: string; // ISO string
+}
+
+export interface BudgetSession {
+  id: string;
+  title?: string;
+  sessionDate: string; // YYYY-MM-DD used for Month/Year filtering
+  budgetAmount: number; // Số tiền chi tiêu hạn mức
+  entries: BudgetEntry[];
+  images?: string[]; // Compressed data URLs of attached photos
+  createdAt: string; // ISO string
+  updatedAt: string; // ISO string
+}

@@ -1,17 +1,15 @@
 import React from 'react';
-import { Calculator, History, FolderHeart, Settings } from 'lucide-react';
+import { Calculator, WalletCards, FolderHeart, Settings } from 'lucide-react';
 import { ActiveTab } from './Header';
 
 interface BottomNavProps {
   activeTab: ActiveTab;
   onSelectTab: (tab: ActiveTab) => void;
-  historyCount: number;
 }
 
 export const BottomNav: React.FC<BottomNavProps> = ({
   activeTab,
   onSelectTab,
-  historyCount,
 }) => {
   const items: {
     id: ActiveTab;
@@ -25,10 +23,9 @@ export const BottomNav: React.FC<BottomNavProps> = ({
       icon: <Calculator className="w-[18px] h-[18px] shrink-0" />,
     },
     {
-      id: 'history',
-      label: 'Lịch Sử',
-      icon: <History className="w-[18px] h-[18px] shrink-0" />,
-      badge: historyCount,
+      id: 'budget',
+      label: 'Ngân sách',
+      icon: <WalletCards className="w-[18px] h-[18px] shrink-0" />,
     },
     {
       id: 'hub',

@@ -9,6 +9,15 @@ export function formatCurrencyVND(amount: number | string, includeSuffix = true)
 }
 
 /**
+ * Format exact VND number without any rounding
+ */
+export function formatExactCurrencyVND(amount: number, includeSuffix = true): string {
+  const safeNum = Number.isFinite(amount) ? amount : 0;
+  const formatted = safeNum.toLocaleString('vi-VN', { maximumFractionDigits: 6 });
+  return includeSuffix ? `${formatted} ₫` : formatted;
+}
+
+/**
  * Format a number to clean dot-separated string for inputs
  * e.g. "15000000" -> "15.000.000"
  */

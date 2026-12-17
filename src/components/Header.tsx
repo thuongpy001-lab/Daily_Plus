@@ -1,8 +1,9 @@
 import React from 'react';
 import { Wallet } from 'lucide-react';
 import { BrandProfile } from '../types/hub';
+import { PWAInstallButton } from './PWAInstallButton';
 
-export type ActiveTab = 'allocate' | 'history' | 'hub' | 'settings';
+export type ActiveTab = 'allocate' | 'budget' | 'hub' | 'settings';
 
 interface HeaderProps {
   activeTab: ActiveTab;
@@ -35,6 +36,8 @@ export const Header: React.FC<HeaderProps> = ({
               {brand.name || 'Quản Lý Tài Chính'}
             </span>
           </button>
+
+          <PWAInstallButton />
         </div>
       </div>
     </header>

@@ -443,8 +443,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
             ...hubData.notes.filter((x) => x.deletedAt).map((x) => ({ kind: 'notes', id: x.id, title: x.title || 'Ghi chú', deletedAt: x.deletedAt! })),
             ...hubData.deadlines.filter((x) => x.deletedAt).map((x) => ({ kind: 'deadlines', id: x.id, title: x.title, deletedAt: x.deletedAt! })),
             ...hubData.events.filter((x) => x.deletedAt).map((x) => ({ kind: 'events', id: x.id, title: x.title, deletedAt: x.deletedAt! })),
-            ...hubData.tracks.filter((x) => x.deletedAt).map((x) => ({ kind: 'tracks', id: x.id, title: x.title, deletedAt: x.deletedAt! })),
-            ...hubData.quizzes.filter((x) => x.deletedAt).map((x) => ({ kind: 'quizzes', id: x.id, title: x.title, deletedAt: x.deletedAt! })),
+            ...hubData.reminders.filter((x) => x.deletedAt).map((x) => ({ kind: 'reminders', id: x.id, title: x.title, deletedAt: x.deletedAt! })),
             ...hubData.docs.filter((x) => x.deletedAt).map((x) => ({ kind: 'docs', id: x.id, title: x.title, deletedAt: x.deletedAt! })),
           ].sort((a, b) => b.deletedAt - a.deletedAt);
 
@@ -470,8 +469,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
               notes: prev.notes.filter((x) => !x.deletedAt),
               deadlines: prev.deadlines.filter((x) => !x.deletedAt),
               events: prev.events.filter((x) => !x.deletedAt),
-              tracks: prev.tracks.filter((x) => !x.deletedAt),
-              quizzes: prev.quizzes.filter((x) => !x.deletedAt),
+              reminders: prev.reminders.filter((x) => !x.deletedAt),
               docs: prev.docs.filter((x) => !x.deletedAt),
             }));
           };

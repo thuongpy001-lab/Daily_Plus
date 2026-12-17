@@ -73,4 +73,6 @@ export const STORAGE_KEYS = {
   SETTINGS: 'qltc_settings_v1',
   HISTORY: 'qltc_history_v1',
   CURRENT_INPUT: 'qltc_current_input_v1',
+  BUDGET_SESSIONS: 'qltc_budget_sessions_v1',
+  BUDGET_ACTIVE_SESSION: 'qltc_budget_active_session_v1',
 };

@@ -36,15 +36,17 @@ export interface CalendarEventItem {
   deletedAt?: number;
 }
 
-export interface MusicTrack {
+export type ReminderRepeat = 'none' | 'weekly' | 'monthly' | 'yearly';
+
+export interface ReminderItem {
   id: string;
   title: string;
-  url: string;
-  source: 'youtube' | 'soundcloud' | 'other';
-  videoId?: string;
-  playlistId?: string;
-  thumbnail?: string;
-  category: string;
+  note?: string;
+  remindAt: string; // YYYY-MM-DDTHH:mm
+  leadMinutes: number;
+  repeat: ReminderRepeat;
+  enabled: boolean;
+  lastNotifiedFor?: string;
   createdAt: string;
   deletedAt?: number;
 }
@@ -89,11 +91,11 @@ export interface HubData {
   notes: NoteItem[];
   deadlines: DeadlineItem[];
   events: CalendarEventItem[];
-  tracks: MusicTrack[];
+  reminders: ReminderItem[];
   quizzes: QuizDeck[];
   docs: DocItem[];
   pinHash: string | null;
   brand: BrandProfile;
 }
 
-export type HubSection = 'notes' | 'music' | 'docs';
+export type HubSection = 'notes' | 'reminders' | 'docs';

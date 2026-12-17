@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { CalendarDays, Music, FolderOpen } from 'lucide-react';
+import { CalendarDays, BellRing, FolderOpen } from 'lucide-react';
 import { HubData, HubSection } from '../../types/hub';
 import { NotesCalendarModule } from './NotesCalendarModule';
-import { MusicVaultModule } from './MusicVaultModule';
+import { RemindersModule } from './RemindersModule';
 import { DocsVaultModule } from './DocsVaultModule';
 
 interface PersonalHubTabProps {
@@ -18,7 +18,7 @@ export const PersonalHubTab: React.FC<PersonalHubTabProps> = ({
 
   const tabs: { id: HubSection; label: string; icon: React.ReactNode }[] = [
     { id: 'notes', label: 'Lịch & Note', icon: <CalendarDays className="w-4 h-4 shrink-0" /> },
-    { id: 'music', label: 'Kho Nhạc', icon: <Music className="w-4 h-4 shrink-0" /> },
+    { id: 'reminders', label: 'Nhắc Nhở', icon: <BellRing className="w-4 h-4 shrink-0" /> },
     { id: 'docs', label: 'Tài Liệu', icon: <FolderOpen className="w-4 h-4 shrink-0" /> },
   ];
 
@@ -59,10 +59,10 @@ export const PersonalHubTab: React.FC<PersonalHubTabProps> = ({
         />
       )}
 
-      {section === 'music' && (
-        <MusicVaultModule
-          tracks={hubData.tracks}
-          onUpdateTracks={(tracks) => onUpdateHubData((prev) => ({ ...prev, tracks }))}
+      {section === 'reminders' && (
+        <RemindersModule
+          reminders={hubData.reminders}
+          onUpdateReminders={(reminders) => onUpdateHubData((prev) => ({ ...prev, reminders }))}
         />
       )}
 

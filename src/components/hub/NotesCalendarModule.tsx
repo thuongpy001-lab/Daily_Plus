@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
 import {
   StickyNote,
   Clock,
@@ -14,7 +15,7 @@ import {
   ChevronRight,
   CalendarPlus,
   Edit3,
-  Check,
+  AlertTriangle,
   X,
 } from 'lucide-react';
 import {
@@ -30,6 +31,11 @@ import {
   toIsoDate,
   downloadIcsEvent,
 } from '../../utils/lunarHolidays';
+import {
+  DateTimePickerField,
+  formatDateDisplayVN,
+  formatDateTimeDisplayVN,
+} from '../DateTimePickerField';
 import { PinModal } from './PinModal';
 
 interface NotesCalendarModuleProps {
@@ -63,6 +69,7 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
   onUpdateEvents,
 }) => {
   const [subTab, setSubTab] = useState<'notes' | 'deadlines' | 'calendar'>('notes');
+  const [expandedListType, setExpandedListType] = useState<'note' | 'checklist' | null>(null);
 
   // --- Notes State ---
   const [showNoteForm, setShowNoteForm] = useState(false);
@@ -104,11 +111,23 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
     });
   };
 
+  useEffect(() => {
+    if (!showNoteForm) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !pinPrompt) {
+        setShowNoteForm(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showNoteForm, pinPrompt]);
+
   // --- Deadlines State ---
   const [showDeadlineForm, setShowDeadlineForm] = useState(false);
   const [dlTitle, setDlTitle] = useState('');
   const [dlSubject, setDlSubject] = useState('');
   const [dlDueDate, setDlDueDate] = useState('');
+  const [dlError, setDlError] = useState<string | null>(null);
 
   // --- Calendar State ---
   const [viewMonth, setViewMonth] = useState(() => {
@@ -123,10 +142,14 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
   const [evRepeat, setEvRepeat] = useState(false);
   const [evNote, setEvNote] = useState('');
   const [evIcon, setEvIcon] = useState('🎉');
+  const [evError, setEvError] = useState<string | null>(null);
 
   const activeNotes = notes
     .filter((n) => !n.deletedAt)
     .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt.localeCompare(a.updatedAt));
+
+  const textNotes = activeNotes.filter((n) => n.type === 'note');
+  const checklistNotes = activeNotes.filter((n) => n.type === 'checklist');
 
   const activeDeadlines = deadlines
     .filter((d) => !d.deletedAt)
@@ -145,6 +168,18 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
     setNoteColor('default');
     setNotePinned(false);
     setNoteLocked(false);
+  };
+
+  const openCreateNote = (type: 'note' | 'checklist') => {
+    setEditingNoteId(null);
+    setNoteTitle('');
+    setNoteType(type);
+    setNoteContent('');
+    setNoteChecklist([{ id: 'c_' + Date.now(), text: '', done: false }]);
+    setNoteColor('default');
+    setNotePinned(false);
+    setNoteLocked(false);
+    setShowNoteForm(true);
   };
 
   const openEditNote = (note: NoteItem) => {
@@ -232,7 +267,14 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
   // --- Deadline Handlers ---
   const handleAddDeadline = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!dlTitle.trim() || !dlDueDate) return;
+    if (!dlTitle.trim()) {
+      setDlError('Vui lòng nhập tên việc.');
+      return;
+    }
+    if (!dlDueDate) {
+      setDlError('Vui lòng chọn hạn chót.');
+      return;
+    }
     const item: DeadlineItem = {
       id: 'dl_' + Date.now(),
       title: dlTitle.trim(),
@@ -245,6 +287,7 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
     setDlTitle('');
     setDlSubject('');
     setDlDueDate('');
+    setDlError(null);
     setShowDeadlineForm(false);
   };
 
@@ -259,7 +302,14 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
 
   const handleAddEvent = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!evTitle.trim() || !evDate) return;
+    if (!evTitle.trim()) {
+      setEvError('Vui lòng nhập tên sự kiện.');
+      return;
+    }
+    if (!evDate) {
+      setEvError('Vui lòng chọn ngày sự kiện.');
+      return;
+    }
     const item: CalendarEventItem = {
       id: 'ev_' + Date.now(),
       title: evTitle.trim(),
@@ -273,6 +323,7 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
     onUpdateEvents([item, ...events]);
     setEvTitle('');
     setEvNote('');
+    setEvError(null);
     setShowEventForm(false);
   };
 
@@ -282,328 +333,597 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
     return ev.date === selectedIso;
   });
 
-  return (
-    <div className="space-y-4">
-      {/* Sub-navigation */}
-      <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl">
-        <button
-          type="button"
-          onClick={() => setSubTab('notes')}
-          className={`flex-1 py-2 px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
-            subTab === 'notes'
-              ? 'bg-white text-[#E85627] shadow-xs'
-              : 'text-slate-600 hover:text-slate-900'
-          }`}
-        >
-          <StickyNote className="w-3.5 h-3.5 shrink-0" />
-          <span>Ghi chú ({activeNotes.length})</span>
-        </button>
+  const isNotesExpanded = subTab === 'notes' && expandedListType !== null;
+  const expandedItems = expandedListType === 'checklist' ? checklistNotes : textNotes;
 
-        <button
-          type="button"
-          onClick={() => setSubTab('deadlines')}
-          className={`flex-1 py-2 px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
-            subTab === 'deadlines'
-              ? 'bg-white text-[#E85627] shadow-xs'
-              : 'text-slate-600 hover:text-slate-900'
-          }`}
-        >
-          <Clock className="w-3.5 h-3.5 shrink-0" />
-          <span>Deadline ({activeDeadlines.filter((d) => !d.completed).length})</span>
-        </button>
+  const renderNoteCard = (note: NoteItem, variant: 'slide' | 'full', totalCount: number) => {
+    const isLockedHidden = note.locked && !unlockedNoteIds[note.id];
+    const isSlide = variant === 'slide';
+    const visibleChecklist = isSlide ? note.checklist.slice(0, 4) : note.checklist;
+    const remainingChecklist = isSlide ? Math.max(0, note.checklist.length - 4) : 0;
+    const doneCount = note.checklist.filter((c) => c.done).length;
+    const widthClass = isSlide
+      ? totalCount === 1
+        ? 'w-full sm:w-[340px] shrink-0 snap-start'
+        : 'w-[82%] sm:w-[310px] shrink-0 snap-start'
+      : 'w-full';
 
-        <button
-          type="button"
-          onClick={() => setSubTab('calendar')}
-          className={`flex-1 py-2 px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
-            subTab === 'calendar'
-              ? 'bg-white text-[#E85627] shadow-xs'
-              : 'text-slate-600 hover:text-slate-900'
-          }`}
-        >
-          <CalendarDays className="w-3.5 h-3.5 shrink-0" />
-          <span>Lịch & Lễ Tết</span>
-        </button>
-      </div>
-
-      {/* TAB 1: NOTES & CHECKLIST */}
-      {subTab === 'notes' && (
-        <div className="space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold text-slate-800">Ghi chú & Checklist</h2>
-            <button
-              type="button"
-              onClick={() => {
-                resetNoteForm();
-                setShowNoteForm(true);
-              }}
-              className="px-3 py-1.5 bg-gradient-to-r from-[#E85627] to-[#F79A2E] text-white rounded-lg text-xs font-bold flex items-center gap-1 shadow-xs cursor-pointer"
+    return (
+      <div
+        key={note.id}
+        role="button"
+        tabIndex={0}
+        onClick={() => openEditNote(note)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            openEditNote(note);
+          }
+        }}
+        className={`${widthClass} rounded-2xl border p-3.5 flex flex-col justify-between gap-2.5 shadow-xs hover:border-[#FAD4C5] transition-all cursor-pointer text-left ${
+          isSlide ? 'min-h-[148px] select-none active:scale-[0.99]' : ''
+        } ${COLOR_STYLES[note.color]}`}
+      >
+        <div className="min-w-0">
+          <div className="flex items-start justify-between gap-2">
+            <div className="font-bold text-sm text-slate-900 flex items-center gap-1.5 min-w-0">
+              {note.pinned && <Pin className="w-3.5 h-3.5 text-[#E85627] shrink-0" />}
+              {note.locked && <Lock className="w-3.5 h-3.5 text-slate-500 shrink-0" />}
+              <span className="truncate">
+                {note.title || (note.type === 'checklist' ? 'Checklist' : 'Ghi chú')}
+              </span>
+            </div>
+            <div
+              className="flex items-center -mr-1.5 -mt-1 shrink-0"
+              onClick={(e) => e.stopPropagation()}
             >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Thêm ghi chú</span>
-            </button>
+              <button
+                type="button"
+                onClick={() => openEditNote(note)}
+                className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-800 hover:bg-slate-900/5 transition-colors cursor-pointer"
+                title="Sửa"
+                aria-label="Sửa"
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => softDeleteNote(note.id)}
+                className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                title="Xóa vào Thùng rác"
+                aria-label="Xóa"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
 
-          {showNoteForm && (
-            <form
-              onSubmit={handleSaveNote}
-              className="bg-white rounded-xl border border-[#FAD4C5] p-3.5 space-y-3 shadow-xs"
-            >
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setNoteType('note')}
-                  className={`px-2.5 py-1 rounded-md text-xs font-bold cursor-pointer ${
-                    noteType === 'note' ? 'bg-[#FFF3EE] text-[#E85627]' : 'bg-slate-100 text-slate-600'
-                  }`}
-                >
-                  Ghi chú
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setNoteType('checklist')}
-                  className={`px-2.5 py-1 rounded-md text-xs font-bold cursor-pointer ${
-                    noteType === 'checklist' ? 'bg-[#FFF3EE] text-[#E85627]' : 'bg-slate-100 text-slate-600'
-                  }`}
-                >
-                  Checklist
-                </button>
-              </div>
-
-              <input
-                type="text"
-                value={noteTitle}
-                onChange={(e) => setNoteTitle(e.target.value)}
-                onKeyDown={(e) => {
-                  if (
-                    noteType === 'checklist' &&
-                    (e.key === 'Enter' || e.keyCode === 13) &&
-                    !e.nativeEvent.isComposing
-                  ) {
-                    e.preventDefault();
-                    if (noteChecklist.length > 0) {
-                      checklistRefs.current[noteChecklist[0].id]?.focus();
-                    } else {
-                      insertChecklistRowAfter(-1);
-                    }
-                  }
-                }}
-                enterKeyHint={noteType === 'checklist' ? 'next' : 'done'}
-                placeholder={noteType === 'checklist' ? 'Tiêu đề checklist...' : 'Tiêu đề ghi chú...'}
-                className="w-full px-3 py-2 text-sm font-bold bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-[#E85627]"
-              />
-
-              {noteType === 'note' ? (
-                <textarea
-                  rows={3}
-                  value={noteContent}
-                  onChange={(e) => setNoteContent(e.target.value)}
-                  placeholder="Nội dung..."
-                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-[#E85627]"
-                />
+          {isLockedHidden ? (
+            <div className="mt-2.5 w-full py-3 rounded-xl bg-slate-900/5 text-slate-600 text-xs font-semibold flex items-center justify-center gap-1.5">
+              <Unlock className="w-3.5 h-3.5 text-slate-500" />
+              <span>Bấm nhập PIN để mở</span>
+            </div>
+          ) : note.type === 'checklist' ? (
+            <div className="mt-2 space-y-1.5" onClick={(e) => e.stopPropagation()}>
+              {note.checklist.length === 0 ? (
+                <span className="text-xs text-slate-400">Chưa có mục nào</span>
               ) : (
-                <div className="space-y-1.5">
-                  {noteChecklist.map((row, idx) => (
-                    <div key={row.id} className="flex items-center gap-2">
-                      <input
-                        ref={(el) => {
-                          checklistRefs.current[row.id] = el;
-                        }}
-                        type="text"
-                        enterKeyHint="next"
-                        value={row.text}
-                        onChange={(e) =>
-                          setNoteChecklist((prev) =>
-                            prev.map((r) => (r.id === row.id ? { ...r, text: e.target.value } : r))
-                          )
-                        }
-                        onKeyDown={(e) => {
-                          if ((e.key === 'Enter' || e.keyCode === 13) && !e.nativeEvent.isComposing) {
-                            e.preventDefault();
-                            insertChecklistRowAfter(idx);
-                          }
-                        }}
-                        placeholder={`Mục ${idx + 1}... (Enter để thêm dòng)`}
-                        className="flex-1 px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-md focus:outline-none focus:border-[#E85627]"
-                      />
-                      {noteChecklist.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setNoteChecklist((prev) => prev.filter((r) => r.id !== row.id))
-                          }
-                          className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                  <button
-                    type="button"
-                    onClick={() => insertChecklistRowAfter(noteChecklist.length - 1)}
-                    className="text-xs font-semibold text-[#E85627] flex items-center gap-1 cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5" /> Thêm dòng
-                  </button>
-                </div>
-              )}
-
-              {/* Color, Pin & Lock Controls */}
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
-                <div className="flex items-center gap-1.5">
-                  {(
-                    [
-                      ['default', 'bg-slate-200'],
-                      ['red', 'bg-rose-400'],
-                      ['amber', 'bg-amber-400'],
-                      ['sky', 'bg-sky-400'],
-                    ] as [NoteColor, string][]
-                  ).map(([c, bg]) => (
+                <>
+                  {visibleChecklist.map((item) => (
                     <button
-                      key={c}
+                      key={item.id}
                       type="button"
-                      onClick={() => setNoteColor(c)}
-                      className={`w-5 h-5 rounded-full ${bg} cursor-pointer ${
-                        noteColor === c ? 'ring-2 ring-offset-1 ring-[#E85627]' : ''
-                      }`}
-                    />
+                      onClick={() => toggleChecklistRowOnCard(note.id, item.id)}
+                      className="w-full flex items-start gap-2 text-left text-xs py-0.5 cursor-pointer"
+                    >
+                      {item.done ? (
+                        <CheckSquare className="w-4 h-4 text-[#E85627] shrink-0 mt-0.5" />
+                      ) : (
+                        <Square className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
+                      )}
+                      <span
+                        className={`break-words leading-snug ${
+                          item.done ? 'line-through text-slate-400' : 'text-slate-700'
+                        }`}
+                      >
+                        {item.text}
+                      </span>
+                    </button>
                   ))}
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setNotePinned((p) => !p)}
-                    className={`px-2 py-1 rounded text-[11px] font-semibold flex items-center gap-1 cursor-pointer ${
-                      notePinned ? 'bg-[#FFF3EE] text-[#E85627]' : 'bg-slate-100 text-slate-600'
-                    }`}
-                  >
-                    <Pin className="w-3 h-3" /> Ghim
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!noteLocked && !pinHash) {
-                        setPinPrompt({ mode: 'create-pin' });
-                      } else {
-                        setNoteLocked((l) => !l);
-                      }
-                    }}
-                    className={`px-2 py-1 rounded text-[11px] font-semibold flex items-center gap-1 cursor-pointer ${
-                      noteLocked ? 'bg-slate-900 text-[#F79A2E]' : 'bg-slate-100 text-slate-600'
-                    }`}
-                  >
-                    <Lock className="w-3 h-3" /> {noteLocked ? 'Đang khóa' : 'Khóa PIN'}
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={resetNoteForm}
-                  className="px-3 py-1.5 text-xs font-semibold text-slate-600 bg-slate-100 rounded-lg cursor-pointer"
-                >
-                  Hủy
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-1.5 text-xs font-bold text-white bg-[#E85627] rounded-lg cursor-pointer"
-                >
-                  {editingNoteId ? 'Lưu thay đổi' : 'Lưu'}
-                </button>
-              </div>
-            </form>
+                  {remainingChecklist > 0 && (
+                    <div className="text-[11px] font-semibold text-slate-400 pl-6">
+                      +{remainingChecklist} mục khác
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          ) : note.content.trim() ? (
+            <p
+              className={`mt-2 text-xs text-slate-700 whitespace-pre-wrap break-words leading-relaxed ${
+                isSlide ? 'line-clamp-4' : ''
+              }`}
+            >
+              {note.content}
+            </p>
+          ) : (
+            <p className="mt-2 text-xs text-slate-400">Chưa có nội dung</p>
           )}
+        </div>
 
-          {activeNotes.length === 0 ? (
-            <div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-xs text-slate-500">
-              Chưa có ghi chú nào. Bấm "Thêm ghi chú" để bắt đầu.
+        {/* Footer Cue */}
+        <div className="pt-2 border-t border-slate-900/5 flex items-center justify-between gap-2 text-[11px]">
+          <span className="text-slate-500 font-mono-num tabular-nums truncate">
+            {note.type === 'checklist' && !isLockedHidden
+              ? `${doneCount}/${note.checklist.length} xong`
+              : formatDateDisplayVN(note.updatedAt)}
+          </span>
+          <span className="text-[#E85627] font-semibold inline-flex items-center gap-0.5 shrink-0">
+            {isLockedHidden ? 'Mở khóa' : 'Sửa'}
+            <ChevronRight className="w-3.5 h-3.5" />
+          </span>
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div className="space-y-4">
+      {/* Sub-navigation (hidden on Level 2 Notes/Checklist view) */}
+      {!isNotesExpanded && (
+        <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl">
+          <button
+            type="button"
+            onClick={() => setSubTab('notes')}
+            className={`flex-1 py-2 px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
+              subTab === 'notes'
+                ? 'bg-white text-[#E85627] shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <StickyNote className="w-3.5 h-3.5 shrink-0" />
+            <span>Ghi chú ({activeNotes.length})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setSubTab('deadlines');
+              setExpandedListType(null);
+            }}
+            className={`flex-1 py-2 px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
+              subTab === 'deadlines'
+                ? 'bg-white text-[#E85627] shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Clock className="w-3.5 h-3.5 shrink-0" />
+            <span>Deadline ({activeDeadlines.filter((d) => !d.completed).length})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setSubTab('calendar');
+              setExpandedListType(null);
+            }}
+            className={`flex-1 py-2 px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
+              subTab === 'calendar'
+                ? 'bg-white text-[#E85627] shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <CalendarDays className="w-3.5 h-3.5 shrink-0" />
+            <span>Lịch & Lễ Tết</span>
+          </button>
+        </div>
+      )}
+
+      {/* TAB 1: NOTES & CHECKLIST (SPLIT INTO 2 SLIDE BLOCKS + LEVEL 2 LISTVIEW) */}
+      {subTab === 'notes' && (
+        <>
+          {expandedListType === null ? (
+            <div className="space-y-5">
+              {/* Block 1: Ghi chú */}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2 px-0.5">
+                  <h3 className="text-sm sm:text-base font-bold text-slate-900 tracking-tight flex items-center gap-1.5 min-w-0">
+                    <StickyNote className="w-4 h-4 text-[#E85627] shrink-0" />
+                    <span className="truncate">Ghi chú</span>
+                    <span className="text-xs font-semibold text-slate-500 font-mono-num shrink-0">
+                      ({textNotes.length})
+                    </span>
+                  </h3>
+
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => openCreateNote('note')}
+                      aria-label="Thêm ghi chú"
+                      title="Thêm ghi chú"
+                      className="w-8 h-8 rounded-lg bg-[#FFF3EE] hover:bg-[#FFE6DB] text-[#E85627] border border-[#FAD4C5] flex items-center justify-center transition-colors cursor-pointer"
+                    >
+                      <Plus className="w-4 h-4" />
+                    </button>
+                    {textNotes.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setExpandedListType('note');
+                          window.scrollTo({ top: 0, behavior: 'smooth' });
+                        }}
+                        className="text-xs sm:text-sm font-bold text-[#E85627] hover:text-[#C94218] inline-flex items-center gap-0.5 py-1 pl-1.5 pr-0.5 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        <span>Xem thêm</span>
+                        <ChevronRight className="w-4 h-4 shrink-0" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {textNotes.length === 0 ? (
+                  <div className="bg-white rounded-2xl border border-slate-200 p-6 text-center space-y-2.5">
+                    <p className="text-xs font-medium text-slate-500">Chưa có ghi chú nào</p>
+                    <button
+                      type="button"
+                      onClick={() => openCreateNote('note')}
+                      className="h-9 px-3.5 bg-gradient-to-r from-[#E85627] to-[#F79A2E] hover:from-[#D1481C] hover:to-[#E5881D] text-white rounded-xl text-xs font-bold inline-flex items-center gap-1 shadow-xs cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Thêm ghi chú</span>
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex gap-3 overflow-x-auto snap-x snap-mandatory scroll-pl-3 sm:scroll-pl-0 overscroll-x-contain no-scrollbar -mx-3 px-3 sm:mx-0 sm:px-0 pb-1">
+                    {textNotes.map((note) => renderNoteCard(note, 'slide', textNotes.length))}
+                  </div>
+                )}
+              </div>
+
+              {/* Block 2: Checklist */}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2 px-0.5">
+                  <h3 className="text-sm sm:text-base font-bold text-slate-900 tracking-tight flex items-center gap-1.5 min-w-0">
+                    <CheckSquare className="w-4 h-4 text-[#E85627] shrink-0" />
+                    <span className="truncate">Checklist</span>
+                    <span className="text-xs font-semibold text-slate-500 font-mono-num shrink-0">
+                      ({checklistNotes.length})
+                    </span>
+                  </h3>
+
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => openCreateNote('checklist')}
+                      aria-label="Thêm checklist"
+                      title="Thêm checklist"
+                      className="w-8 h-8 rounded-lg bg-[#FFF3EE] hover:bg-[#FFE6DB] text-[#E85627] border border-[#FAD4C5] flex items-center justify-center transition-colors cursor-pointer"
+                    >
+                      <Plus className="w-4 h-4" />
+                    </button>
+                    {checklistNotes.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setExpandedListType('checklist');
+                          window.scrollTo({ top: 0, behavior: 'smooth' });
+                        }}
+                        className="text-xs sm:text-sm font-bold text-[#E85627] hover:text-[#C94218] inline-flex items-center gap-0.5 py-1 pl-1.5 pr-0.5 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        <span>Xem thêm</span>
+                        <ChevronRight className="w-4 h-4 shrink-0" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {checklistNotes.length === 0 ? (
+                  <div className="bg-white rounded-2xl border border-slate-200 p-6 text-center space-y-2.5">
+                    <p className="text-xs font-medium text-slate-500">Chưa có checklist nào</p>
+                    <button
+                      type="button"
+                      onClick={() => openCreateNote('checklist')}
+                      className="h-9 px-3.5 bg-gradient-to-r from-[#E85627] to-[#F79A2E] hover:from-[#D1481C] hover:to-[#E5881D] text-white rounded-xl text-xs font-bold inline-flex items-center gap-1 shadow-xs cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Thêm checklist</span>
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex gap-3 overflow-x-auto snap-x snap-mandatory scroll-pl-3 sm:scroll-pl-0 overscroll-x-contain no-scrollbar -mx-3 px-3 sm:mx-0 sm:px-0 pb-1">
+                    {checklistNotes.map((note) =>
+                      renderNoteCard(note, 'slide', checklistNotes.length)
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {activeNotes.map((note) => {
-                const isLockedHidden = note.locked && !unlockedNoteIds[note.id];
-                return (
-                  <div
-                    key={note.id}
-                    className={`rounded-xl border p-3.5 flex flex-col justify-between gap-2.5 shadow-2xs ${COLOR_STYLES[note.color]}`}
+            /* LEVEL 2: FULL LISTVIEW SCREEN */
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                  <button
+                    type="button"
+                    onClick={() => setExpandedListType(null)}
+                    aria-label="Quay lại"
+                    className="w-10 h-10 -ml-1.5 rounded-xl flex items-center justify-center text-slate-700 hover:bg-white hover:border hover:border-slate-200 transition-colors cursor-pointer shrink-0"
                   >
-                    <div>
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="font-bold text-sm text-slate-900 flex items-center gap-1.5 min-w-0">
-                          {note.pinned && <Pin className="w-3.5 h-3.5 text-[#E85627] shrink-0" />}
-                          {note.locked && <Lock className="w-3.5 h-3.5 text-slate-500 shrink-0" />}
-                          <span className="truncate">
-                            {note.title || (note.type === 'checklist' ? 'Checklist' : 'Ghi chú')}
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-1 shrink-0">
+                    <ChevronLeft className="w-5 h-5" />
+                  </button>
+                  <h2 className="text-base sm:text-xl font-bold text-slate-900 tracking-tight truncate">
+                    {expandedListType === 'note' ? 'Ghi chú' : 'Checklist'}
+                    <span className="ml-1.5 text-xs font-semibold text-slate-500 font-mono-num">
+                      ({expandedItems.length})
+                    </span>
+                  </h2>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => openCreateNote(expandedListType)}
+                  className="h-10 px-3.5 bg-gradient-to-r from-[#E85627] to-[#F79A2E] hover:from-[#D1481C] hover:to-[#E5881D] text-white rounded-xl text-xs font-bold inline-flex items-center gap-1 shadow-xs cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Plus className="w-4 h-4 shrink-0" />
+                  <span>{expandedListType === 'note' ? 'Thêm ghi chú' : 'Thêm checklist'}</span>
+                </button>
+              </div>
+
+              {expandedItems.length === 0 ? (
+                <div className="bg-white rounded-2xl border border-slate-200 py-12 px-4 text-center space-y-3">
+                  <p className="text-sm font-medium text-slate-500">
+                    {expandedListType === 'note' ? 'Chưa có ghi chú nào' : 'Chưa có checklist nào'}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => openCreateNote(expandedListType)}
+                    className="h-10 px-4 bg-[#FFF3EE] hover:bg-[#FFE6DB] text-[#C94218] border border-[#FAD4C5] rounded-xl text-xs font-bold cursor-pointer inline-flex items-center gap-1.5"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>{expandedListType === 'note' ? 'Thêm ghi chú' : 'Thêm checklist'}</span>
+                  </button>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {expandedItems.map((note) =>
+                    renderNoteCard(note, 'full', expandedItems.length)
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Create / Edit Note or Checklist Popup */}
+          <AnimatePresence>
+            {showNoteForm && (
+              <div
+                className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/55 backdrop-blur-xs p-0 sm:p-4"
+                onClick={resetNoteForm}
+              >
+                <motion.div
+                  initial={{ y: 40, opacity: 0 }}
+                  animate={{ y: 0, opacity: 1 }}
+                  exit={{ y: 40, opacity: 0 }}
+                  transition={{ duration: 0.16 }}
+                  onClick={(e) => e.stopPropagation()}
+                  className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200 shadow-2xl p-4 pb-[max(20px,env(safe-area-inset-bottom))] flex flex-col max-h-[88vh]"
+                >
+                  <div className="w-10 h-1.5 bg-slate-300 rounded-full mx-auto mb-3 sm:hidden shrink-0" />
+
+                  <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100 shrink-0">
+                    <h3 className="text-base font-bold text-slate-900">
+                      {editingNoteId
+                        ? noteType === 'checklist'
+                          ? 'Sửa checklist'
+                          : 'Sửa ghi chú'
+                        : noteType === 'checklist'
+                        ? 'Thêm checklist'
+                        : 'Thêm ghi chú'}
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={resetNoteForm}
+                      aria-label="Đóng"
+                      className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-500 hover:bg-slate-100 cursor-pointer shrink-0"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <form
+                    onSubmit={handleSaveNote}
+                    className="flex flex-col min-h-0 flex-1 pt-3 space-y-3"
+                  >
+                    <div className="overflow-y-auto space-y-3 pr-0.5 flex-1">
+                      <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl">
+                        <button
+                          type="button"
+                          onClick={() => setNoteType('note')}
+                          className={`h-9 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+                            noteType === 'note'
+                              ? 'bg-white text-[#E85627] shadow-2xs'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          Ghi chú
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setNoteType('checklist')}
+                          className={`h-9 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+                            noteType === 'checklist'
+                              ? 'bg-white text-[#E85627] shadow-2xs'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          Checklist
+                        </button>
+                      </div>
+
+                      <input
+                        type="text"
+                        value={noteTitle}
+                        onChange={(e) => setNoteTitle(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (
+                            noteType === 'checklist' &&
+                            (e.key === 'Enter' || e.keyCode === 13) &&
+                            !e.nativeEvent.isComposing
+                          ) {
+                            e.preventDefault();
+                            if (noteChecklist.length > 0) {
+                              checklistRefs.current[noteChecklist[0].id]?.focus();
+                            } else {
+                              insertChecklistRowAfter(-1);
+                            }
+                          }
+                        }}
+                        enterKeyHint={noteType === 'checklist' ? 'next' : 'done'}
+                        placeholder={
+                          noteType === 'checklist' ? 'Tiêu đề checklist...' : 'Tiêu đề ghi chú...'
+                        }
+                        className="w-full h-11 px-3.5 text-sm font-bold bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-[#E85627] placeholder:font-normal placeholder:text-slate-400"
+                      />
+
+                      {noteType === 'note' ? (
+                        <textarea
+                          rows={5}
+                          value={noteContent}
+                          onChange={(e) => setNoteContent(e.target.value)}
+                          placeholder="Nội dung..."
+                          className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-[#E85627] placeholder:text-slate-400"
+                        />
+                      ) : (
+                        <div className="space-y-2">
+                          {noteChecklist.map((row, idx) => (
+                            <div key={row.id} className="flex items-center gap-2">
+                              <input
+                                ref={(el) => {
+                                  checklistRefs.current[row.id] = el;
+                                }}
+                                type="text"
+                                enterKeyHint="next"
+                                value={row.text}
+                                onChange={(e) =>
+                                  setNoteChecklist((prev) =>
+                                    prev.map((r) =>
+                                      r.id === row.id ? { ...r, text: e.target.value } : r
+                                    )
+                                  )
+                                }
+                                onKeyDown={(e) => {
+                                  if (
+                                    (e.key === 'Enter' || e.keyCode === 13) &&
+                                    !e.nativeEvent.isComposing
+                                  ) {
+                                    e.preventDefault();
+                                    insertChecklistRowAfter(idx);
+                                  }
+                                }}
+                                placeholder={`Mục ${idx + 1}...`}
+                                className="flex-1 h-10 px-3 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-[#E85627] placeholder:text-slate-400"
+                              />
+                              {noteChecklist.length > 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setNoteChecklist((prev) => prev.filter((r) => r.id !== row.id))
+                                  }
+                                  aria-label="Xóa dòng"
+                                  className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer shrink-0"
+                                >
+                                  <X className="w-4 h-4" />
+                                </button>
+                              )}
+                            </div>
+                          ))}
                           <button
                             type="button"
-                            onClick={() => openEditNote(note)}
-                            className="p-1 text-slate-400 hover:text-slate-800 cursor-pointer"
-                            title="Sửa"
+                            onClick={() => insertChecklistRowAfter(noteChecklist.length - 1)}
+                            className="h-9 px-2.5 text-xs font-bold text-[#E85627] hover:bg-[#FFF3EE] rounded-lg inline-flex items-center gap-1 cursor-pointer transition-colors"
                           >
-                            <Edit3 className="w-3.5 h-3.5" />
+                            <Plus className="w-4 h-4" /> Thêm dòng
+                          </button>
+                        </div>
+                      )}
+
+                      {/* Color, Pin & Lock Controls */}
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100">
+                        <div className="flex items-center gap-2">
+                          {(
+                            [
+                              ['default', 'bg-slate-200', 'Mặc định'],
+                              ['red', 'bg-rose-400', 'Đỏ'],
+                              ['amber', 'bg-amber-400', 'Vàng'],
+                              ['sky', 'bg-sky-400', 'Xanh'],
+                            ] as [NoteColor, string, string][]
+                          ).map(([c, bg, ariaLabel]) => (
+                            <button
+                              key={c}
+                              type="button"
+                              aria-label={ariaLabel}
+                              onClick={() => setNoteColor(c)}
+                              className={`w-6 h-6 rounded-full ${bg} cursor-pointer ${
+                                noteColor === c ? 'ring-2 ring-offset-2 ring-[#E85627]' : ''
+                              }`}
+                            />
+                          ))}
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setNotePinned((p) => !p)}
+                            className={`h-8 px-2.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                              notePinned
+                                ? 'bg-[#FFF3EE] text-[#E85627] border border-[#FAD4C5]'
+                                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                            }`}
+                          >
+                            <Pin className="w-3.5 h-3.5" /> Ghim
                           </button>
                           <button
                             type="button"
-                            onClick={() => softDeleteNote(note.id)}
-                            className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
-                            title="Xóa vào Thùng rác"
+                            onClick={() => {
+                              if (!noteLocked && !pinHash) {
+                                setPinPrompt({ mode: 'create-pin' });
+                              } else {
+                                setNoteLocked((l) => !l);
+                              }
+                            }}
+                            className={`h-8 px-2.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                              noteLocked
+                                ? 'bg-slate-900 text-[#F79A2E]'
+                                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                            }`}
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            <Lock className="w-3.5 h-3.5" /> {noteLocked ? 'Đang khóa' : 'Khóa PIN'}
                           </button>
                         </div>
                       </div>
-
-                      {isLockedHidden ? (
-                        <button
-                          type="button"
-                          onClick={() => setPinPrompt({ mode: 'unlock', noteId: note.id })}
-                          className="mt-3 w-full py-3 rounded-lg bg-slate-900/5 hover:bg-slate-900/10 text-slate-600 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
-                        >
-                          <Unlock className="w-3.5 h-3.5" />
-                          <span>🔒 Ghi chú riêng tư · Bấm nhập PIN</span>
-                        </button>
-                      ) : note.type === 'checklist' ? (
-                        <div className="mt-2 space-y-1.5">
-                          {note.checklist.length === 0 ? (
-                            <span className="text-[11px] text-slate-400">(Checklist trống)</span>
-                          ) : (
-                            note.checklist.map((item) => (
-                              <button
-                                key={item.id}
-                                type="button"
-                                onClick={() => toggleChecklistRowOnCard(note.id, item.id)}
-                                className="w-full flex items-start gap-2 text-left text-xs cursor-pointer"
-                              >
-                                {item.done ? (
-                                  <CheckSquare className="w-3.5 h-3.5 text-[#E85627] shrink-0 mt-0.5" />
-                                ) : (
-                                  <Square className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
-                                )}
-                                <span className={item.done ? 'line-through text-slate-400' : 'text-slate-700'}>
-                                  {item.text}
-                                </span>
-                              </button>
-                            ))
-                          )}
-                        </div>
-                      ) : (
-                        <p className="mt-2 text-xs text-slate-700 whitespace-pre-wrap break-words leading-relaxed">
-                          {note.content}
-                        </p>
-                      )}
                     </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
+
+                    <div className="flex items-center gap-2 pt-3 border-t border-slate-100 shrink-0">
+                      <button
+                        type="button"
+                        onClick={resetNoteForm}
+                        className="flex-1 h-11 text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer transition-colors"
+                      >
+                        Hủy
+                      </button>
+                      <button
+                        type="submit"
+                        className="flex-1 h-11 text-sm font-bold text-white bg-gradient-to-r from-[#E85627] to-[#F79A2E] hover:from-[#D1481C] hover:to-[#E5881D] rounded-xl cursor-pointer shadow-xs transition-all"
+                      >
+                        Lưu
+                      </button>
+                    </div>
+                  </form>
+                </motion.div>
+              </div>
+            )}
+          </AnimatePresence>
+        </>
       )}
 
       {/* TAB 2: DEADLINES */}
@@ -613,7 +933,10 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
             <h2 className="text-sm font-bold text-slate-800">Đếm ngược Deadline</h2>
             <button
               type="button"
-              onClick={() => setShowDeadlineForm((v) => !v)}
+              onClick={() => {
+                setDlError(null);
+                setShowDeadlineForm((v) => !v);
+              }}
               className="px-3 py-1.5 bg-gradient-to-r from-[#E85627] to-[#F79A2E] text-white rounded-lg text-xs font-bold flex items-center gap-1 shadow-xs cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
@@ -624,43 +947,84 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
           {showDeadlineForm && (
             <form
               onSubmit={handleAddDeadline}
-              className="bg-white rounded-xl border border-[#FAD4C5] p-3.5 space-y-2.5 shadow-xs"
+              noValidate
+              className="bg-white rounded-2xl border border-[#FAD4C5] p-3.5 sm:p-4 space-y-3 shadow-xs"
             >
-              <input
-                type="text"
-                required
-                value={dlTitle}
-                onChange={(e) => setDlTitle(e.target.value)}
-                placeholder="Tên việc / Kỳ thi (VD: Thi cuối kỳ Giải tích)"
-                className="w-full px-3 py-2 text-xs font-semibold bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-[#E85627]"
-              />
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label
+                  htmlFor="deadline-title"
+                  className="block text-xs font-semibold text-slate-700 mb-1"
+                >
+                  Tên việc <span className="text-[#E85627]">*</span>
+                </label>
                 <input
+                  id="deadline-title"
                   type="text"
-                  value={dlSubject}
-                  onChange={(e) => setDlSubject(e.target.value)}
-                  placeholder="Môn học / Nhãn (tùy chọn)"
-                  className="px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-[#E85627]"
-                />
-                <input
-                  type="datetime-local"
                   required
-                  value={dlDueDate}
-                  onChange={(e) => setDlDueDate(e.target.value)}
-                  className="px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-[#E85627]"
+                  value={dlTitle}
+                  onChange={(e) => {
+                    setDlTitle(e.target.value);
+                    if (dlError) setDlError(null);
+                  }}
+                  placeholder="Nhập tên việc..."
+                  className="w-full h-11 px-3.5 text-sm font-semibold bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-[#E85627] placeholder:font-normal placeholder:text-slate-400"
                 />
               </div>
-              <div className="flex justify-end gap-2">
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label
+                    htmlFor="deadline-subject"
+                    className="block text-xs font-semibold text-slate-700 mb-1"
+                  >
+                    Môn học / Nhãn
+                  </label>
+                  <input
+                    id="deadline-subject"
+                    type="text"
+                    value={dlSubject}
+                    onChange={(e) => setDlSubject(e.target.value)}
+                    placeholder="Nhập nhãn..."
+                    className="w-full h-11 px-3.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-[#E85627] placeholder:text-slate-400"
+                  />
+                </div>
+
+                <DateTimePickerField
+                  id="deadline-due-date"
+                  label="Hạn chót"
+                  required
+                  mode="datetime"
+                  value={dlDueDate}
+                  onChange={(val) => {
+                    setDlDueDate(val);
+                    if (dlError) setDlError(null);
+                  }}
+                  hasError={Boolean(dlError && !dlDueDate)}
+                  placeholder="Chọn ngày giờ..."
+                />
+              </div>
+
+              {dlError && (
+                <div className="text-xs font-medium text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2 flex items-center gap-2">
+                  <AlertTriangle className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                  <span>{dlError}</span>
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2 pt-1">
                 <button
                   type="button"
-                  onClick={() => setShowDeadlineForm(false)}
-                  className="px-3 py-1.5 text-xs font-semibold text-slate-600 bg-slate-100 rounded-lg cursor-pointer"
+                  onClick={() => {
+                    setDlError(null);
+                    setShowDeadlineForm(false);
+                  }}
+                  className="h-11 px-4 text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer transition-colors"
                 >
                   Hủy
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-1.5 text-xs font-bold text-white bg-[#E85627] rounded-lg cursor-pointer"
+                  className="h-11 px-5 text-sm font-bold text-white bg-gradient-to-r from-[#E85627] to-[#F79A2E] hover:from-[#D1481C] hover:to-[#E5881D] rounded-xl cursor-pointer shadow-xs transition-all"
                 >
                   Lưu Deadline
                 </button>
@@ -718,9 +1082,9 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
                         >
                           {dl.title}
                         </div>
-                        <div className="text-[11px] text-slate-500 truncate">
+                        <div className="text-[11px] text-slate-500 truncate font-mono-num tabular-nums">
                           {dl.subject ? `${dl.subject} · ` : ''}
-                          {dl.dueDate.replace('T', ' ')}
+                          {formatDateTimeDisplayVN(dl.dueDate) || dl.dueDate.replace('T', ' ')}
                         </div>
                       </div>
                     </button>
@@ -813,6 +1177,7 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
                   type="button"
                   onClick={() => {
                     setEvDate(selectedIso);
+                    setEvError(null);
                     setShowEventForm((v) => !v);
                   }}
                   className="px-2.5 py-1 rounded-lg bg-[#E85627] text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
@@ -942,65 +1307,105 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
           {showEventForm && (
             <form
               onSubmit={handleAddEvent}
-              className="bg-white rounded-xl border border-[#FAD4C5] p-3.5 space-y-2.5 shadow-xs"
+              noValidate
+              className="bg-white rounded-2xl border border-[#FAD4C5] p-3.5 sm:p-4 space-y-3 shadow-xs"
             >
-              <div className="flex items-center gap-2">
-                <input
-                  type="text"
-                  value={evIcon}
-                  onChange={(e) => setEvIcon(e.target.value)}
-                  className="w-11 text-center py-1.5 text-sm bg-slate-50 border border-slate-200 rounded-lg"
-                  maxLength={2}
-                />
-                <input
-                  type="text"
-                  required
-                  value={evTitle}
-                  onChange={(e) => setEvTitle(e.target.value)}
-                  placeholder="Tên sự kiện (VD: Sinh nhật, Đi chơi...)"
-                  className="flex-1 px-3 py-1.5 text-xs font-semibold bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-[#E85627]"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <input
-                  type="date"
-                  required
-                  value={evDate}
-                  onChange={(e) => setEvDate(e.target.value)}
-                  className="px-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg"
-                />
-                <select
-                  value={evMode}
-                  onChange={(e) => setEvMode(e.target.value as 'countdown' | 'countup')}
-                  className="px-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg"
+              <div>
+                <label
+                  htmlFor="calendar-event-title"
+                  className="block text-xs font-semibold text-slate-700 mb-1"
                 >
-                  <option value="countdown">Đếm ngược tới ngày</option>
-                  <option value="countup">Đếm xuôi đã qua</option>
-                </select>
+                  Tên sự kiện <span className="text-[#E85627]">*</span>
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={evIcon}
+                    onChange={(e) => setEvIcon(e.target.value)}
+                    aria-label="Biểu tượng sự kiện"
+                    className="w-11 h-11 text-center text-base bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-[#E85627] shrink-0"
+                    maxLength={2}
+                  />
+                  <input
+                    id="calendar-event-title"
+                    type="text"
+                    required
+                    value={evTitle}
+                    onChange={(e) => {
+                      setEvTitle(e.target.value);
+                      if (evError) setEvError(null);
+                    }}
+                    placeholder="Nhập tên sự kiện..."
+                    className="flex-1 min-w-0 h-11 px-3.5 text-sm font-semibold bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-[#E85627] placeholder:font-normal placeholder:text-slate-400"
+                  />
+                </div>
               </div>
 
-              <div className="flex items-center justify-between gap-2">
-                <label className="flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <DateTimePickerField
+                  id="calendar-event-date"
+                  label="Ngày"
+                  required
+                  mode="date"
+                  value={evDate}
+                  onChange={(val) => {
+                    setEvDate(val);
+                    if (evError) setEvError(null);
+                  }}
+                  hasError={Boolean(evError && !evDate)}
+                  placeholder="Chọn ngày..."
+                />
+
+                <div>
+                  <label
+                    htmlFor="calendar-event-mode"
+                    className="block text-xs font-semibold text-slate-700 mb-1"
+                  >
+                    Kiểu đếm
+                  </label>
+                  <select
+                    id="calendar-event-mode"
+                    value={evMode}
+                    onChange={(e) => setEvMode(e.target.value as 'countdown' | 'countup')}
+                    className="w-full h-11 px-3.5 text-sm font-medium bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-[#E85627]"
+                  >
+                    <option value="countdown">Đếm ngược tới ngày</option>
+                    <option value="countup">Đếm xuôi đã qua</option>
+                  </select>
+                </div>
+              </div>
+
+              {evError && (
+                <div className="text-xs font-medium text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2 flex items-center gap-2">
+                  <AlertTriangle className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                  <span>{evError}</span>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer py-1">
                   <input
                     type="checkbox"
                     checked={evRepeat}
                     onChange={(e) => setEvRepeat(e.target.checked)}
-                    className="accent-[#E85627]"
+                    className="w-4 h-4 accent-[#E85627]"
                   />
                   <span>Lặp hằng năm</span>
                 </label>
                 <div className="flex gap-2">
                   <button
                     type="button"
-                    onClick={() => setShowEventForm(false)}
-                    className="px-3 py-1.5 text-xs font-semibold text-slate-600 bg-slate-100 rounded-lg cursor-pointer"
+                    onClick={() => {
+                      setEvError(null);
+                      setShowEventForm(false);
+                    }}
+                    className="h-11 px-4 text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer transition-colors"
                   >
                     Hủy
                   </button>
                   <button
                     type="submit"
-                    className="px-4 py-1.5 text-xs font-bold text-white bg-[#E85627] rounded-lg cursor-pointer"
+                    className="h-11 px-5 text-sm font-bold text-white bg-gradient-to-r from-[#E85627] to-[#F79A2E] hover:from-[#D1481C] hover:to-[#E5881D] rounded-xl cursor-pointer shadow-xs transition-all"
                   >
                     Lưu sự kiện
                   </button>

@@ -445,50 +445,66 @@ export const AllocateTab: React.FC<AllocateTabProps> = ({
           {/* House Rent Settings Quick Card (5 cols) */}
           <div className="lg:col-span-5 bg-slate-50 rounded-lg p-3 border border-slate-200 flex flex-col justify-between">
             <div>
-              <div className="flex items-center justify-between mb-1">
+              <div className="flex items-center justify-between mb-1.5">
                 <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-600">
                   <ReceiptText className="w-3.5 h-3.5 text-slate-500" />
                   Tiền nhà
                 </div>
-                {!isEditingRent ? (
-                  <button
-                    type="button"
-                    onClick={() => setIsEditingRent(true)}
-                    className="text-xs text-[#E85627] hover:text-[#D1481C] font-semibold flex items-center gap-1 cursor-pointer"
-                  >
-                    <Edit3 className="w-3 h-3" />
-                    Sửa
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={handleSaveRentToSettings}
-                    className="text-xs bg-[#E85627] text-white px-2 py-0.5 rounded hover:bg-[#D1481C] font-medium flex items-center gap-1 shadow-xs cursor-pointer"
-                  >
-                    <Save className="w-3 h-3" />
-                    Lưu mặc định
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isEditingRent) {
+                      handleSaveRentToSettings();
+                    } else {
+                      setIsEditingRent(true);
+                    }
+                  }}
+                  className={`w-[64px] h-7 rounded-md text-xs font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer shrink-0 ${
+                    isEditingRent
+                      ? 'bg-[#E85627] hover:bg-[#D1481C] text-white shadow-xs'
+                      : 'bg-[#FFF3EE] hover:bg-[#FFE6DB] text-[#E85627] border border-[#FAD4C5]'
+                  }`}
+                >
+                  {isEditingRent ? (
+                    <>
+                      <Save className="w-3 h-3 shrink-0" />
+                      <span>Lưu</span>
+                    </>
+                  ) : (
+                    <>
+                      <Edit3 className="w-3 h-3 shrink-0" />
+                      <span>Sửa</span>
+                    </>
+                  )}
+                </button>
               </div>
 
-              {isEditingRent ? (
-                <div className="relative">
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    value={houseRentInput}
-                    onChange={(e) => setHouseRentInput(formatInputNumber(e.target.value))}
-                    className="w-full pl-3 pr-8 py-1.5 text-sm font-bold text-slate-900 bg-white border border-[#E85627] rounded-md focus:outline-none focus:ring-1 focus:ring-[#E85627] font-mono-num"
-                  />
-                  <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs font-semibold text-slate-400">
-                    ₫
-                  </span>
-                </div>
-              ) : (
-                <div className="text-lg font-bold text-slate-900 font-mono-num">
-                  {formatCurrencyVND(rawHouseRent)}
-                </div>
-              )}
+              <div className="h-9 flex items-center">
+                {isEditingRent ? (
+                  <div className="relative w-full">
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={houseRentInput}
+                      onChange={(e) => setHouseRentInput(formatInputNumber(e.target.value))}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleSaveRentToSettings();
+                        }
+                      }}
+                      className="w-full h-9 pl-3 pr-8 text-sm font-bold text-slate-900 bg-white border border-[#E85627] rounded-md focus:outline-none focus:ring-1 focus:ring-[#E85627] font-mono-num"
+                    />
+                    <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs font-semibold text-slate-400">
+                      ₫
+                    </span>
+                  </div>
+                ) : (
+                  <div className="text-lg font-bold text-slate-900 font-mono-num">
+                    {formatCurrencyVND(rawHouseRent)}
+                  </div>
+                )}
+              </div>
 
               <div className="mt-2 pt-2 border-t border-slate-200 flex items-center justify-between text-xs">
                 <span className="text-slate-500">Còn lại chia quỹ:</span>
