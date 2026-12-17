@@ -37,6 +37,7 @@ import {
   ReminderRepeat,
 } from '../types/hub';
 import { DEFAULT_SETTINGS } from '../constants';
+import { MAX_REPEAT_AFTER_MINUTES, normalizeWeekdays } from './reminders';
 
 const MAX_NUM = 1_000_000_000_000;
 const VALID_COLORS: NoteColor[] = ['default', 'red', 'amber', 'sky'];
@@ -457,7 +458,13 @@ export const remindersCodec: CollectionCodec<ReminderItem> = {
   name: 'reminders',
   serialize: (item) => {
     const nowIso = new Date().toISOString();
-    const repeat: ReminderRepeat = VALID_REPEATS.includes(item.repeat) ? item.repeat : 'none';
+    const repeat: ReminderRepeat = VALID_REPEATS.includes(item.repeat) ? item.repeat : 'weekly';
+    const remindAt = clampNonEmptyStr(item.remindAt, 40, '09:00');
+    const weekdays = normalizeWeekdays(item.weekdays, remindAt).slice(0, 7);
+    const leadMinutes = Math.floor(clampNum(item.leadMinutes, 0, 10080, 0));
+    const repeatAfterMinutes = Math.floor(
+      clampNum(item.repeatAfterMinutes, 0, MAX_REPEAT_AFTER_MINUTES, 0)
+    );
     return {
       createOnly: {
         clientCreatedAt: clampStr(item.createdAt, 64, nowIso),
@@ -465,8 +472,11 @@ export const remindersCodec: CollectionCodec<ReminderItem> = {
       mutable: {
         title: clampNonEmptyStr(item.title, 200, 'Nhắc nhở'),
         note: clampStr(item.note, 500, ''),
-        remindAt: clampNonEmptyStr(item.remindAt, 40, `${sanitizeIsoDate(null)}T09:00`),
-        leadMinutes: clampNum(item.leadMinutes, 0, 10080, 0),
+        remindAt,
+        leadMinutes,
+        repeatAfterMinutes,
+        weekdays,
+        timezone: clampStr(item.timezone, 64, ''),
         repeat,
         enabled: Boolean(item.enabled),
         lastNotifiedFor: clampStr(item.lastNotifiedFor, 40, ''),
@@ -478,15 +488,24 @@ export const remindersCodec: CollectionCodec<ReminderItem> = {
     const deletedAt = clampNum(data.deletedAt, 0, Number.MAX_SAFE_INTEGER, 0);
     const repeat = VALID_REPEATS.includes(data.repeat as ReminderRepeat)
       ? (data.repeat as ReminderRepeat)
-      : 'none';
+      : 'weekly';
+    const remindAt = clampNonEmptyStr(data.remindAt, 40, '09:00');
     const note = clampStr(data.note, 500, '');
     const lastNotifiedFor = clampStr(data.lastNotifiedFor, 40, '');
+    const timezone = clampStr(data.timezone, 64, '');
+    const weekdays = normalizeWeekdays(data.weekdays, remindAt).slice(0, 7);
+    const repeatAfterMinutes = Math.floor(
+      clampNum(data.repeatAfterMinutes, 0, MAX_REPEAT_AFTER_MINUTES, 0)
+    );
     return {
       id,
       title: clampNonEmptyStr(data.title, 200, 'Nhắc nhở'),
       ...(note ? { note } : {}),
-      remindAt: clampNonEmptyStr(data.remindAt, 40, `${sanitizeIsoDate(null)}T09:00`),
-      leadMinutes: clampNum(data.leadMinutes, 0, 10080, 0),
+      remindAt,
+      leadMinutes: Math.floor(clampNum(data.leadMinutes, 0, 10080, 0)),
+      repeatAfterMinutes,
+      weekdays,
+      ...(timezone ? { timezone } : {}),
       repeat,
       enabled: Boolean(data.enabled),
       ...(lastNotifiedFor ? { lastNotifiedFor } : {}),

@@ -315,6 +315,12 @@
         "note": { "type": "string", "minLength": 0, "maxLength": 500 },
         "remindAt": { "type": "string", "minLength": 1, "maxLength": 40 },
         "leadMinutes": { "type": "number" },
+        "repeatAfterMinutes": { "type": "number" },
+        "weekdays": {
+          "type": "array",
+          "description": "Selected weekday integers (0=Sun..6=Sat), max 7."
+        },
+        "timezone": { "type": "string", "minLength": 0, "maxLength": 64 },
         "repeat": { "type": "string", "enum": ["none", "weekly", "monthly", "yearly"] },
         "enabled": { "type": "boolean" },
         "lastNotifiedFor": { "type": "string", "minLength": 0, "maxLength": 40 },
@@ -329,6 +335,9 @@
         "note",
         "remindAt",
         "leadMinutes",
+        "repeatAfterMinutes",
+        "weekdays",
+        "timezone",
         "repeat",
         "enabled",
         "lastNotifiedFor",

@@ -52,16 +52,19 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
+          importScripts: ['/sw-push.js'],
           navigateFallbackDenylist: [/^\/__\//],
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           globIgnores: [
             '**/index-standalone.html',
+            '**/sw-push.js',
             '**/assets/aistudio/image_68334061.png',
             '**/assets/aistudio/image_0a9eedfe.png',
             '**/assets/aistudio/image_d0029848.png',
             '**/assets/aistudio/image_af9971b9.png',
             '**/assets/aistudio/image_ffc33af4.png',
             '**/assets/aistudio/image_b603ee0c.png',
+            '**/assets/aistudio/image_f9e3739b.png',
           ],
           runtimeCaching: [
             {

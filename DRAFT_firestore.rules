@@ -43,6 +43,12 @@ service cloud.firestore {
         (items.size() == 0 || items[0] is map);
     }
 
+    function isValidWeekdayList(items) {
+      return items is list &&
+        items.size() <= 7 &&
+        (items.size() == 0 || (items[0] is int && items[0] >= 0 && items[0] <= 6));
+    }
+
     function isValidOptionalPhotoUrl(val) {
       return val is string &&
         val.size() <= 1024 &&
@@ -228,12 +234,14 @@ service cloud.firestore {
 
     function isValidReminderItem(data, userId) {
       return data.keys().hasAll([
-          'ownerId', 'title', 'note', 'remindAt', 'leadMinutes', 'repeat',
+          'ownerId', 'title', 'note', 'remindAt', 'leadMinutes',
+          'repeatAfterMinutes', 'weekdays', 'timezone', 'repeat',
           'enabled', 'lastNotifiedFor', 'clientCreatedAt', 'deletedAt',
           'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
-          'ownerId', 'title', 'note', 'remindAt', 'leadMinutes', 'repeat',
+          'ownerId', 'title', 'note', 'remindAt', 'leadMinutes',
+          'repeatAfterMinutes', 'weekdays', 'timezone', 'repeat',
           'enabled', 'lastNotifiedFor', 'clientCreatedAt', 'deletedAt',
           'createdAt', 'updatedAt'
         ]) &&
@@ -244,6 +252,9 @@ service cloud.firestore {
         data.note is string && data.note.size() <= 500 &&
         data.remindAt is string && data.remindAt.size() >= 1 && data.remindAt.size() <= 40 &&
         data.leadMinutes is number && data.leadMinutes >= 0 && data.leadMinutes <= 10080 &&
+        data.repeatAfterMinutes is number && data.repeatAfterMinutes >= 0 && data.repeatAfterMinutes <= 60 &&
+        isValidWeekdayList(data.weekdays) &&
+        data.timezone is string && data.timezone.size() <= 64 &&
         data.repeat is string && data.repeat in ['none', 'weekly', 'monthly', 'yearly'] &&
         data.enabled is bool &&
         data.lastNotifiedFor is string && data.lastNotifiedFor.size() <= 40 &&
@@ -438,7 +449,8 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly(['remindAt', 'lastNotifiedFor', 'updatedAt']) ||
             // Action: Edit or soft delete / restore
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'title', 'note', 'remindAt', 'leadMinutes', 'repeat',
+              'title', 'note', 'remindAt', 'leadMinutes',
+              'repeatAfterMinutes', 'weekdays', 'timezone', 'repeat',
               'enabled', 'lastNotifiedFor', 'deletedAt', 'updatedAt'
             ])
           ) &&

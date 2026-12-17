@@ -32,11 +32,8 @@ import {
 } from './utils/budgetStorage';
 import { safeGetLocalStorage, safeSetLocalStorage } from './utils/imageUtils';
 import {
-  REPEAT_LABELS,
-  advanceRemindAt,
-  formatReminderDisplay,
-  getScheduledTimestamp,
-  getTriggerTimestamp,
+  collectDueReminderNotifications,
+  getNextPushInfo,
   sendLockScreenNotification,
 } from './utils/reminders';
 import {
@@ -778,97 +775,84 @@ export default function App() {
     });
   }, []);
 
-  // Global reminder scheduler: fires lock-screen notification near target time & advances repeats
+  // Global reminder scheduler: fires each pre/due/repeat slot once and re-arms exact timer
   useEffect(() => {
     if (!authUser && !isGuest) return;
 
-    const checkReminders = () => {
-      const now = Date.now();
+    let exactTimer: number | null = null;
+    let disposed = false;
+
+    const runCheck = () => {
+      if (disposed) return;
       const current = remindersRef.current;
       if (!current || current.length === 0) return;
 
-      let changed = false;
-      const updated = current.map((rem) => {
-        if (rem.deletedAt || !rem.enabled) return rem;
-
-        let nextItem = rem;
-        const triggerAt = getTriggerTimestamp(rem.remindAt, rem.leadMinutes);
-        const scheduledAt = getScheduledTimestamp(rem.remindAt);
-
-        if (
-          !isNaN(triggerAt) &&
-          !isNaN(scheduledAt) &&
-          now >= triggerAt &&
-          now <= scheduledAt + 15 * 60_000 &&
-          rem.lastNotifiedFor !== rem.remindAt
-        ) {
-          const title =
-            rem.leadMinutes > 0
-              ? `⏰ Sắp đến giờ (${rem.leadMinutes}p nữa): ${rem.title}`
-              : `⏰ Nhắc nhở: ${rem.title}`;
-          const repeatSuffix = rem.repeat !== 'none' ? ` · ${REPEAT_LABELS[rem.repeat]}` : '';
-          const noteSuffix = rem.note ? ` — ${rem.note}` : '';
-          const body = `${formatReminderDisplay(rem.remindAt)}${repeatSuffix}${noteSuffix}`;
-
-          void sendLockScreenNotification(title, body, `rem_${rem.id}_${rem.remindAt}`);
-          nextItem = { ...nextItem, lastNotifiedFor: rem.remindAt };
-          changed = true;
-        }
-
-        if (nextItem.repeat !== 'none' && !isNaN(scheduledAt) && now > scheduledAt) {
-          let candidate = nextItem.remindAt;
-          let guard = 0;
-          while (getScheduledTimestamp(candidate) <= now && guard < 120) {
-            candidate = advanceRemindAt(candidate, nextItem.repeat);
-            guard += 1;
-          }
-          if (candidate !== nextItem.remindAt) {
-            nextItem = { ...nextItem, remindAt: candidate, lastNotifiedFor: undefined };
-            changed = true;
-          }
-        }
-
-        return nextItem;
-      });
-
-      if (changed) {
-        updateHubData((prev) => ({ ...prev, reminders: updated }));
+      const dueList = collectDueReminderNotifications(current, Date.now());
+      for (const item of dueList) {
+        void sendLockScreenNotification(item.title, item.body, item.tag);
       }
     };
 
-    checkReminders();
-
-    const now = Date.now();
-    let nearestDelay = Infinity;
-    for (const rem of hubData.reminders) {
-      if (rem.deletedAt || !rem.enabled) continue;
-      const t = getTriggerTimestamp(rem.remindAt, rem.leadMinutes);
-      if (!isNaN(t) && t > now && t - now < nearestDelay) {
-        nearestDelay = t - now;
+    const scheduleNext = () => {
+      if (exactTimer !== null) {
+        window.clearTimeout(exactTimer);
+        exactTimer = null;
       }
-    }
+      if (disposed) return;
 
-    const exactTimer =
-      nearestDelay < 24 * 60 * 60_000
-        ? window.setTimeout(checkReminders, nearestDelay + 250)
-        : null;
-    const intervalId = window.setInterval(checkReminders, 15_000);
-    const onWake = () => {
+      const current = remindersRef.current;
+      if (!current || current.length === 0) return;
+
+      const now = Date.now();
+      let nearestDelay = Infinity;
+      for (const rem of current) {
+        if (rem.deletedAt || !rem.enabled) continue;
+        const info = getNextPushInfo(rem, now);
+        if (info && info.targetMs > now) {
+          const delay = info.targetMs - now;
+          if (delay < nearestDelay) {
+            nearestDelay = delay;
+          }
+        }
+      }
+
+      if (nearestDelay < 24 * 60 * 60_000) {
+        exactTimer = window.setTimeout(() => {
+          runCheck();
+          scheduleNext();
+        }, Math.max(250, nearestDelay + 250));
+      }
+    };
+
+    const checkAndRearm = () => {
+      runCheck();
+      scheduleNext();
+    };
+
+    const onVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
-        checkReminders();
+        checkAndRearm();
       }
     };
 
-    window.addEventListener('focus', checkReminders);
-    document.addEventListener('visibilitychange', onWake);
+    checkAndRearm();
+    const intervalId = window.setInterval(checkAndRearm, 15_000);
+
+    window.addEventListener('focus', checkAndRearm);
+    window.addEventListener('pageshow', checkAndRearm);
+    window.addEventListener('online', checkAndRearm);
+    document.addEventListener('visibilitychange', onVisibilityChange);
 
     return () => {
+      disposed = true;
       if (exactTimer !== null) window.clearTimeout(exactTimer);
       window.clearInterval(intervalId);
-      window.removeEventListener('focus', checkReminders);
-      document.removeEventListener('visibilitychange', onWake);
+      window.removeEventListener('focus', checkAndRearm);
+      window.removeEventListener('pageshow', checkAndRearm);
+      window.removeEventListener('online', checkAndRearm);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [authUser, hubData.reminders, isGuest, updateHubData]);
+  }, [authUser, hubData.reminders, isGuest]);
 
   const handleUpdateSettings = (newSettings: AppSettings) => {
     setSettings(newSettings);

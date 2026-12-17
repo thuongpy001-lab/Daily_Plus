@@ -42,11 +42,14 @@ export interface ReminderItem {
   id: string;
   title: string;
   note?: string;
-  remindAt: string; // YYYY-MM-DDTHH:mm
-  leadMinutes: number;
+  remindAt: string; // "HH:mm" in `timezone` (legacy "YYYY-MM-DDTHH:mm" also supported)
+  leadMinutes: number; // 0 = no pre-alert
+  repeatAfterMinutes?: number; // 0 = disabled, 1..60 = re-push every N min up to 1h
+  weekdays?: number[]; // 0=CN, 1=T2..6=T7
+  timezone?: string; // IANA timezone e.g. "Asia/Ho_Chi_Minh"
   repeat: ReminderRepeat;
   enabled: boolean;
-  lastNotifiedFor?: string;
+  lastNotifiedFor?: string; // e.g. "done:YYYY-MM-DD@HH:mm" when user dismisses repeat
   createdAt: string;
   deletedAt?: number;
 }

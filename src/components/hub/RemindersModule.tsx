@@ -1,9 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
   BellRing,
   Plus,
-  Clock,
-  Repeat,
   Trash2,
   Edit3,
   CalendarPlus,
@@ -11,41 +9,78 @@ import {
   BellOff,
   Send,
   AlertTriangle,
+  Globe,
+  RotateCw,
+  Check,
 } from 'lucide-react';
-import { ReminderItem, ReminderRepeat } from '../../types/hub';
+import { ReminderItem } from '../../types/hub';
 import {
-  REPEAT_LABELS,
-  LEAD_TIME_OPTIONS,
-  formatLocalDateTimeInput,
-  formatReminderDisplay,
-  formatRelativeCountdown,
-  getScheduledTimestamp,
+  MAX_REPEAT_AFTER_MINUTES,
+  WEEKDAY_OPTIONS,
+  clearReminderFiredSlots,
+  downloadReminderIcs,
+  getDefaultTimezone,
+  getNextPushInfo,
+  getNextPushLabel,
+  getReminderSortTimestamp,
+  getTimezoneOptions,
+  getTimezoneShortOffset,
+  getZonedParts,
+  makeDismissedKey,
+  normalizeReminderSchedule,
   requestDeviceNotificationPermission,
   sendLockScreenNotification,
-  downloadReminderIcs,
+  to12Hour,
+  to24HourString,
 } from '../../utils/reminders';
-import { DateTimePickerField } from '../DateTimePickerField';
 
 interface RemindersModuleProps {
   reminders: ReminderItem[];
   onUpdateReminders: (reminders: ReminderItem[]) => void;
 }
 
+const MAX_LEAD_MINUTES = 720;
+
+function sanitizeDigits(raw: string, maxLen: number): string {
+  return raw.replace(/\D/g, '').slice(0, maxLen);
+}
+
+function getDefaultTimeForTz(tz: string): {
+  hourStr: string;
+  minuteStr: string;
+  period: 'AM' | 'PM';
+  weekday: number;
+} {
+  const nowParts = getZonedParts(Date.now(), tz);
+  const nextHourParts = getZonedParts(Date.now() + 60 * 60_000, tz);
+  const t12 = to12Hour(nextHourParts.hour, nextHourParts.minute);
+  return {
+    hourStr: String(t12.hour12).padStart(2, '0'),
+    minuteStr: String(t12.minute).padStart(2, '0'),
+    period: t12.period,
+    weekday: nowParts.weekday,
+  };
+}
+
 export const RemindersModule: React.FC<RemindersModuleProps> = ({
   reminders,
   onUpdateReminders,
 }) => {
+  const deviceTimezone = useMemo(() => getDefaultTimezone(), []);
+  const initialDefaults = useMemo(() => getDefaultTimeForTz(deviceTimezone), [deviceTimezone]);
+
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [title, setTitle] = useState('');
   const [note, setNote] = useState('');
-  const [remindAt, setRemindAt] = useState(() => {
-    const d = new Date(Date.now() + 60 * 60_000);
-    d.setSeconds(0, 0);
-    return formatLocalDateTimeInput(d);
-  });
-  const [leadMinutes, setLeadMinutes] = useState<number>(10);
-  const [repeat, setRepeat] = useState<ReminderRepeat>('none');
+  const [hourInput, setHourInput] = useState(initialDefaults.hourStr);
+  const [minuteInput, setMinuteInput] = useState(initialDefaults.minuteStr);
+  const [period, setPeriod] = useState<'AM' | 'PM'>(initialDefaults.period);
+  const [timezone, setTimezone] = useState(deviceTimezone);
+  const [leadInput, setLeadInput] = useState('0');
+  const [repeatAfterInput, setRepeatAfterInput] = useState('0');
+  const [weekdays, setWeekdays] = useState<number[]>([initialDefaults.weekday]);
+
   const [permStatus, setPermStatus] = useState<NotificationPermission | 'unsupported'>(() =>
     typeof window !== 'undefined' && 'Notification' in window
       ? Notification.permission
@@ -54,62 +89,124 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
   const [feedback, setFeedback] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [nowTick, setNowTick] = useState(() => Date.now());
+  const feedbackTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    const id = window.setInterval(() => setNowTick(Date.now()), 30_000);
+    const id = window.setInterval(() => setNowTick(Date.now()), 1000);
     return () => window.clearInterval(id);
   }, []);
 
-  const activeReminders = reminders
-    .filter((r) => !r.deletedAt)
-    .sort((a, b) => {
-      if (a.enabled !== b.enabled) return a.enabled ? -1 : 1;
-      return getScheduledTimestamp(a.remindAt) - getScheduledTimestamp(b.remindAt);
-    });
+  useEffect(() => {
+    return () => {
+      if (feedbackTimerRef.current !== null) {
+        window.clearTimeout(feedbackTimerRef.current);
+      }
+    };
+  }, []);
+
+  const timezoneOptions = useMemo(() => getTimezoneOptions(timezone), [timezone]);
+
+  const activeReminders = useMemo(() => {
+    return reminders
+      .filter((r) => !r.deletedAt)
+      .sort((a, b) => {
+        if (a.enabled !== b.enabled) return a.enabled ? -1 : 1;
+        return getReminderSortTimestamp(a, nowTick) - getReminderSortTimestamp(b, nowTick);
+      });
+  }, [reminders, nowTick]);
+
+  const currentZoneClock = useMemo(() => {
+    const p = getZonedParts(nowTick, timezone);
+    const t12 = to12Hour(p.hour, p.minute);
+    const offset = getTimezoneShortOffset(timezone, new Date(nowTick));
+    return `${String(t12.hour12).padStart(2, '0')}:${String(t12.minute).padStart(2, '0')} ${
+      t12.period
+    } · ${offset}`;
+  }, [nowTick, timezone]);
+
+  const showTempFeedback = (msg: string) => {
+    setFeedback(msg);
+    if (feedbackTimerRef.current !== null) {
+      window.clearTimeout(feedbackTimerRef.current);
+    }
+    feedbackTimerRef.current = window.setTimeout(() => {
+      setFeedback(null);
+      feedbackTimerRef.current = null;
+    }, 3500);
+  };
 
   const resetForm = () => {
-    const nextHour = new Date(Date.now() + 60 * 60_000);
-    nextHour.setSeconds(0, 0);
+    const defaults = getDefaultTimeForTz(deviceTimezone);
     setEditingId(null);
     setTitle('');
     setNote('');
-    setRemindAt(formatLocalDateTimeInput(nextHour));
-    setLeadMinutes(10);
-    setRepeat('none');
+    setHourInput(defaults.hourStr);
+    setMinuteInput(defaults.minuteStr);
+    setPeriod(defaults.period);
+    setTimezone(deviceTimezone);
+    setLeadInput('0');
+    setRepeatAfterInput('0');
+    setWeekdays([defaults.weekday]);
     setFormError(null);
     setShowForm(false);
   };
 
   const openCreate = () => {
-    resetForm();
-    setShowForm(true);
-  };
-
-  const openEdit = (item: ReminderItem) => {
-    setEditingId(item.id);
-    setTitle(item.title);
-    setNote(item.note || '');
-    setRemindAt(item.remindAt);
-    setLeadMinutes(item.leadMinutes);
-    setRepeat(item.repeat);
+    const defaults = getDefaultTimeForTz(deviceTimezone);
+    setEditingId(null);
+    setTitle('');
+    setNote('');
+    setHourInput(defaults.hourStr);
+    setMinuteInput(defaults.minuteStr);
+    setPeriod(defaults.period);
+    setTimezone(deviceTimezone);
+    setLeadInput('0');
+    setRepeatAfterInput('0');
+    setWeekdays([defaults.weekday]);
     setFormError(null);
     setShowForm(true);
   };
 
-  const showTempFeedback = (msg: string) => {
-    setFeedback(msg);
-    window.setTimeout(() => setFeedback(null), 3000);
+  const openEdit = (item: ReminderItem) => {
+    const sched = normalizeReminderSchedule(item);
+    const t12 = to12Hour(sched.hour24, sched.minute);
+    setEditingId(item.id);
+    setTitle(item.title);
+    setNote(item.note || '');
+    setHourInput(String(t12.hour12).padStart(2, '0'));
+    setMinuteInput(String(t12.minute).padStart(2, '0'));
+    setPeriod(t12.period);
+    setTimezone(sched.timezone);
+    setLeadInput(String(sched.leadMinutes));
+    setRepeatAfterInput(String(sched.repeatAfterMinutes));
+    setWeekdays(
+      sched.weekdays.length > 0
+        ? sched.weekdays
+        : [getZonedParts(Date.now(), sched.timezone).weekday]
+    );
+    setFormError(null);
+    setShowForm(true);
+  };
+
+  const toggleWeekday = (dayValue: number) => {
+    setFormError(null);
+    setWeekdays((prev) => {
+      const next = prev.includes(dayValue)
+        ? prev.filter((d) => d !== dayValue)
+        : [...prev, dayValue];
+      return WEEKDAY_OPTIONS.map((o) => o.value).filter((d) => next.includes(d));
+    });
   };
 
   const handleRequestPermission = async () => {
     const res = await requestDeviceNotificationPermission();
     setPermStatus(res);
     if (res === 'granted') {
-      showTempFeedback('Đã bật thông báo đẩy lên màn hình khóa thiết bị!');
+      showTempFeedback('Đã bật quyền thông báo trên thiết bị.');
     } else if (res === 'denied') {
       showTempFeedback('Quyền thông báo đang bị chặn. Hãy bật lại trong Cài đặt trình duyệt.');
     } else if (res === 'unsupported') {
-      showTempFeedback('Hãy thêm web ra Màn hình chính (iPhone Safari) để nhận thông báo đẩy.');
+      showTempFeedback('Hãy thêm ứng dụng ra Màn hình chính để bật thông báo trên thiết bị này.');
     }
   };
 
@@ -120,31 +217,60 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
       setPermStatus(perm);
     }
     if (perm !== 'granted') {
-      showTempFeedback('Cần cấp quyền thông báo hoặc mở từ icon Màn hình chính trên iPhone.');
+      showTempFeedback('Cần cấp quyền thông báo hoặc mở từ biểu tượng Màn hình chính.');
       return;
     }
     const ok = await sendLockScreenNotification(
-      '⏰ Nhắc nhở thử nghiệm',
-      'Thông báo đẩy lên màn hình khóa đã sẵn sàng!',
-      'test_reminder_push'
+      'Nhắc nhở thử nghiệm',
+      'Thông báo đang hoạt động và chỉ hiển thị 1 lần mỗi mốc.',
+      `test_reminder_push_${Date.now()}`
     );
     showTempFeedback(
-      ok
-        ? 'Đã gửi thông báo đẩy kiểm tra lên thiết bị!'
-        : 'Không thể gửi thông báo trên trình duyệt này.'
+      ok ? 'Đã gửi 1 thông báo kiểm tra.' : 'Không thể gửi thông báo trên trình duyệt này.'
     );
   };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim()) {
+    const trimmedTitle = title.trim();
+    if (!trimmedTitle) {
       setFormError('Vui lòng nhập tiêu đề nhắc nhở.');
       return;
     }
-    if (!remindAt) {
-      setFormError('Vui lòng chọn thời gian nhắc nhở.');
+
+    const hourNum = parseInt(hourInput, 10);
+    const minuteNum = parseInt(minuteInput, 10);
+    if (!Number.isInteger(hourNum) || hourNum < 1 || hourNum > 12) {
+      setFormError('Giờ phải từ 1 đến 12.');
       return;
     }
+    if (!Number.isInteger(minuteNum) || minuteNum < 0 || minuteNum > 59) {
+      setFormError('Phút phải từ 00 đến 59.');
+      return;
+    }
+
+    const leadMinutes = leadInput.trim() === '' ? 0 : parseInt(leadInput, 10);
+    if (!Number.isInteger(leadMinutes) || leadMinutes < 0 || leadMinutes > MAX_LEAD_MINUTES) {
+      setFormError(`Số phút báo trước phải từ 0 đến ${MAX_LEAD_MINUTES}.`);
+      return;
+    }
+
+    const repeatAfterMinutes =
+      repeatAfterInput.trim() === '' ? 0 : parseInt(repeatAfterInput, 10);
+    if (
+      !Number.isInteger(repeatAfterMinutes) ||
+      repeatAfterMinutes < 0 ||
+      repeatAfterMinutes > MAX_REPEAT_AFTER_MINUTES
+    ) {
+      setFormError(`Số phút nhắc lại tối đa ${MAX_REPEAT_AFTER_MINUTES} phút (tự dừng sau 1 giờ).`);
+      return;
+    }
+
+    if (weekdays.length === 0) {
+      setFormError('Vui lòng chọn ít nhất 1 ngày trong tuần.');
+      return;
+    }
+
     setFormError(null);
 
     if (permStatus === 'default') {
@@ -152,47 +278,82 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
       setPermStatus(res);
     }
 
+    const timeStr = to24HourString(hourNum, minuteNum, period);
+    const orderedWeekdays = WEEKDAY_OPTIONS.map((o) => o.value).filter((d) =>
+      weekdays.includes(d)
+    );
+
     if (editingId) {
+      clearReminderFiredSlots(editingId);
       onUpdateReminders(
         reminders.map((r) =>
           r.id === editingId
             ? {
                 ...r,
-                title: title.trim(),
+                title: trimmedTitle,
                 note: note.trim() || undefined,
-                remindAt,
+                remindAt: timeStr,
                 leadMinutes,
-                repeat,
-                lastNotifiedFor: r.remindAt !== remindAt ? undefined : r.lastNotifiedFor,
+                repeatAfterMinutes,
+                weekdays: orderedWeekdays,
+                timezone,
+                repeat: 'weekly',
+                lastNotifiedFor: undefined,
               }
             : r
         )
       );
-      showTempFeedback('Đã cập nhật nhắc nhở');
+      showTempFeedback('Đã cập nhật nhắc nhở.');
     } else {
       const item: ReminderItem = {
         id: 'rem_' + Date.now(),
-        title: title.trim(),
+        title: trimmedTitle,
         note: note.trim() || undefined,
-        remindAt,
+        remindAt: timeStr,
         leadMinutes,
-        repeat,
+        repeatAfterMinutes,
+        weekdays: orderedWeekdays,
+        timezone,
+        repeat: 'weekly',
         enabled: true,
         createdAt: new Date().toISOString(),
       };
       onUpdateReminders([item, ...reminders]);
-      showTempFeedback('Đã tạo nhắc nhở mới');
+      showTempFeedback('Đã tạo nhắc nhở mới.');
     }
+
     resetForm();
   };
 
   const toggleEnabled = (id: string) => {
+    const target = reminders.find((r) => r.id === id);
+    const enabling = target ? !target.enabled : false;
+    if (enabling) {
+      clearReminderFiredSlots(id);
+    }
     onUpdateReminders(
-      reminders.map((r) => (r.id === id ? { ...r, enabled: !r.enabled } : r))
+      reminders.map((r) =>
+        r.id === id
+          ? {
+              ...r,
+              enabled: !r.enabled,
+              ...(enabling ? { lastNotifiedFor: undefined } : {}),
+            }
+          : r
+      )
     );
   };
 
+  const dismissCurrentOccurrence = (id: string, occKey: string) => {
+    const dismissed = makeDismissedKey(occKey);
+    onUpdateReminders(
+      reminders.map((r) => (r.id === id ? { ...r, lastNotifiedFor: dismissed } : r))
+    );
+    showTempFeedback('Đã dừng nhắc lại cho lần này.');
+  };
+
   const softDelete = (id: string) => {
+    clearReminderFiredSlots(id);
     onUpdateReminders(
       reminders.map((r) => (r.id === id ? { ...r, deletedAt: Date.now() } : r))
     );
@@ -217,26 +378,26 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
         </button>
       </div>
 
-      {/* Device Lock Screen Push Status Banner */}
+      {/* Honest Notification Status Banner */}
       <div className="bg-white rounded-xl border border-slate-200 p-3 flex flex-wrap items-center justify-between gap-2 shadow-2xs">
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="flex items-start gap-2 min-w-0 flex-1">
           {permStatus === 'granted' ? (
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
           ) : (
-            <BellOff className="w-4 h-4 text-[#E85627] shrink-0" />
+            <BellOff className="w-4 h-4 text-[#E85627] shrink-0 mt-0.5" />
           )}
           <div className="min-w-0">
             <div className="text-xs font-bold text-slate-800">
               {permStatus === 'granted'
-                ? 'Thông báo màn hình khóa đang bật'
+                ? 'Đã bật quyền thông báo'
                 : permStatus === 'denied'
                 ? 'Thông báo đang bị chặn trên trình duyệt'
-                : 'Bật thông báo đẩy ra màn hình khóa'}
+                : 'Chưa bật quyền thông báo'}
             </div>
-            <div className="text-[11px] text-slate-500">
+            <div className="text-[11px] text-slate-500 leading-snug">
               {permStatus === 'granted'
-                ? 'Tự động đẩy thông báo khi gần đến giờ hẹn.'
-                : 'Cấp quyền hoặc thêm ra Màn hình chính để nhận thông báo đẩy.'}
+                ? 'Tự báo đúng 1 lần khi mở ứng dụng. Khi tắt màn hình, hãy bấm biểu tượng Lịch trên mỗi nhắc nhở để thêm vào Lịch máy.'
+                : 'Cấp quyền thông báo, hoặc bấm biểu tượng Lịch trên mỗi nhắc nhở để đổ chuông ngay cả khi tắt màn hình.'}
             </div>
           </div>
         </div>
@@ -257,7 +418,7 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
             className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold flex items-center gap-1 cursor-pointer"
           >
             <Send className="w-3 h-3 text-[#E85627]" />
-            <span>Thử đẩy</span>
+            <span>Thử báo</span>
           </button>
         </div>
       </div>
@@ -273,8 +434,9 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
         <form
           onSubmit={handleSave}
           noValidate
-          className="bg-white rounded-2xl border border-[#FAD4C5] p-3.5 sm:p-4 space-y-3 shadow-xs"
+          className="bg-white rounded-2xl border border-[#FAD4C5] p-3.5 sm:p-4 space-y-3.5 shadow-xs"
         >
+          {/* Title */}
           <div>
             <label
               htmlFor="reminder-title"
@@ -291,75 +453,206 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
                 setTitle(e.target.value);
                 if (formError) setFormError(null);
               }}
-              placeholder="Nhập tiêu đề..."
+              placeholder="Ví dụ: Đóng tiền nhà, uống thuốc..."
               className="w-full h-11 px-3.5 text-sm font-semibold bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-[#E85627] placeholder:font-normal placeholder:text-slate-400"
             />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <DateTimePickerField
-              id="reminder-datetime"
-              label="Thời gian"
-              required
-              mode="datetime"
-              value={remindAt}
-              onChange={(val) => {
-                setRemindAt(val);
-                if (formError) setFormError(null);
-              }}
-              hasError={Boolean(formError && !remindAt)}
-              placeholder="Chọn ngày giờ..."
-            />
+          {/* Time (HH:MM + AM/PM) & Timezone */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <span className="block text-xs font-semibold text-slate-700 mb-1">
+                Giờ nhắc <span className="text-[#E85627]">*</span>
+              </span>
+              <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1 flex-1 min-w-0">
+                  <input
+                    id="reminder-hour"
+                    type="text"
+                    inputMode="numeric"
+                    aria-label="Giờ (1 đến 12)"
+                    value={hourInput}
+                    onChange={(e) => {
+                      setHourInput(sanitizeDigits(e.target.value, 2));
+                      if (formError) setFormError(null);
+                    }}
+                    onBlur={() => {
+                      const n = parseInt(hourInput, 10);
+                      if (Number.isInteger(n) && n >= 1 && n <= 12) {
+                        setHourInput(String(n).padStart(2, '0'));
+                      }
+                    }}
+                    placeholder="09"
+                    className="w-full h-11 px-2 text-center text-base font-bold font-mono-num bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-[#E85627]"
+                  />
+                  <span className="text-base font-bold text-slate-400 select-none">:</span>
+                  <input
+                    id="reminder-minute"
+                    type="text"
+                    inputMode="numeric"
+                    aria-label="Phút (00 đến 59)"
+                    value={minuteInput}
+                    onChange={(e) => {
+                      setMinuteInput(sanitizeDigits(e.target.value, 2));
+                      if (formError) setFormError(null);
+                    }}
+                    onBlur={() => {
+                      const n = parseInt(minuteInput, 10);
+                      if (Number.isInteger(n) && n >= 0 && n <= 59) {
+                        setMinuteInput(String(n).padStart(2, '0'));
+                      }
+                    }}
+                    placeholder="00"
+                    className="w-full h-11 px-2 text-center text-base font-bold font-mono-num bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-[#E85627]"
+                  />
+                </div>
+
+                <div
+                  role="group"
+                  aria-label="Chọn sáng hoặc chiều"
+                  className="grid grid-cols-2 bg-slate-100 border border-slate-200 rounded-xl p-1 h-11 shrink-0"
+                >
+                  {(['AM', 'PM'] as const).map((p) => {
+                    const active = period === p;
+                    return (
+                      <button
+                        key={p}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setPeriod(p)}
+                        className={`px-3 text-xs font-bold rounded-lg transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-[#E85627] text-white shadow-2xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {p}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
 
             <div>
               <label
-                htmlFor="reminder-lead"
+                htmlFor="reminder-timezone"
                 className="block text-xs font-semibold text-slate-700 mb-1"
               >
-                Báo trước
+                Múi giờ
               </label>
               <select
-                id="reminder-lead"
-                value={leadMinutes}
-                onChange={(e) => setLeadMinutes(Number(e.target.value))}
-                className="w-full h-11 px-3.5 text-sm font-medium bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-[#E85627]"
+                id="reminder-timezone"
+                value={timezone}
+                onChange={(e) => setTimezone(e.target.value)}
+                className="w-full h-11 px-3 text-sm font-medium bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-[#E85627]"
               >
-                {LEAD_TIME_OPTIONS.map((opt) => (
+                {timezoneOptions.map((opt) => (
                   <option key={opt.value} value={opt.value}>
                     {opt.label}
                   </option>
                 ))}
               </select>
+              <div className="mt-1 text-[11px] text-slate-500 font-mono-num">
+                Hiện tại: {currentZoneClock}
+              </div>
+            </div>
+          </div>
+
+          {/* Weekly Weekday Picker */}
+          <div>
+            <span className="block text-xs font-semibold text-slate-700 mb-1.5">
+              Lặp lại hằng tuần <span className="text-[#E85627]">*</span>
+            </span>
+            <div className="grid grid-cols-7 gap-1.5">
+              {WEEKDAY_OPTIONS.map((day) => {
+                const selected = weekdays.includes(day.value);
+                return (
+                  <button
+                    key={day.value}
+                    type="button"
+                    aria-pressed={selected}
+                    aria-label={day.label}
+                    onClick={() => toggleWeekday(day.value)}
+                    className={`h-11 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                      selected
+                        ? 'bg-[#E85627] border-[#E85627] text-white shadow-2xs'
+                        : 'bg-slate-50 border-slate-200 text-slate-600 hover:border-slate-300 hover:bg-slate-100'
+                    }`}
+                  >
+                    {day.short}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Free Numeric Minute Inputs (No preset suggestions) */}
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label
+                htmlFor="reminder-lead"
+                className="block text-xs font-semibold text-slate-700 mb-1"
+              >
+                Báo trước (phút)
+              </label>
+              <input
+                id="reminder-lead"
+                type="text"
+                inputMode="numeric"
+                value={leadInput}
+                onChange={(e) => {
+                  setLeadInput(sanitizeDigits(e.target.value, 3));
+                  if (formError) setFormError(null);
+                }}
+                placeholder="0"
+                className="w-full h-11 px-3.5 text-sm font-semibold font-mono-num bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-[#E85627]"
+              />
+              <div className="mt-1 text-[11px] text-slate-500">0 = chỉ báo đúng giờ</div>
             </div>
 
             <div>
               <label
-                htmlFor="reminder-repeat"
+                htmlFor="reminder-repeat-after"
                 className="block text-xs font-semibold text-slate-700 mb-1"
               >
-                Lặp lại
+                Nhắc lại sau (phút)
               </label>
-              <select
-                id="reminder-repeat"
-                value={repeat}
-                onChange={(e) => setRepeat(e.target.value as ReminderRepeat)}
-                className="w-full h-11 px-3.5 text-sm font-medium bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-[#E85627]"
-              >
-                <option value="none">Không lặp</option>
-                <option value="weekly">1 tuần (Hằng tuần)</option>
-                <option value="monthly">1 tháng (Hằng tháng)</option>
-                <option value="yearly">1 năm (Hằng năm)</option>
-              </select>
+              <input
+                id="reminder-repeat-after"
+                type="text"
+                inputMode="numeric"
+                value={repeatAfterInput}
+                onChange={(e) => {
+                  setRepeatAfterInput(sanitizeDigits(e.target.value, 2));
+                  if (formError) setFormError(null);
+                }}
+                placeholder="0"
+                className="w-full h-11 px-3.5 text-sm font-semibold font-mono-num bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-[#E85627]"
+              />
+              <div className="mt-1 text-[11px] text-slate-500">
+                Tối đa 60 · tự dừng sau 1 giờ
+              </div>
             </div>
           </div>
 
-          <input
-            type="text"
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            placeholder="Ghi chú thêm..."
-            className="w-full h-11 px-3.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-[#E85627] placeholder:text-slate-400"
-          />
+          {/* Optional Note */}
+          <div>
+            <label
+              htmlFor="reminder-note"
+              className="block text-xs font-semibold text-slate-700 mb-1"
+            >
+              Ghi chú
+            </label>
+            <input
+              id="reminder-note"
+              type="text"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="Ghi chú thêm (không bắt buộc)..."
+              className="w-full h-11 px-3.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-[#E85627] placeholder:text-slate-400"
+            />
+          </div>
 
           {formError && (
             <div className="text-xs font-medium text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2 flex items-center gap-2">
@@ -389,104 +682,169 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
       {/* Reminder List */}
       {activeReminders.length === 0 ? (
         <div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-xs text-slate-500">
-          Chưa có nhắc nhở nào. Bấm "Tạo nhắc nhở" để đặt lịch đẩy thông báo tự động.
+          Chưa có nhắc nhở nào. Bấm "Tạo nhắc nhở" để đặt lịch hằng tuần.
         </div>
       ) : (
         <div className="space-y-2.5">
           {activeReminders.map((rem) => {
-            const countdown = formatRelativeCountdown(rem.remindAt, nowTick);
-            const isOverdue = getScheduledTimestamp(rem.remindAt) < nowTick;
+            const sched = normalizeReminderSchedule(rem);
+            const t12 = to12Hour(sched.hour24, sched.minute);
+            const clockMain = `${String(t12.hour12).padStart(2, '0')}:${String(
+              t12.minute
+            ).padStart(2, '0')}`;
+            const offsetLabel = getTimezoneShortOffset(sched.timezone, new Date(nowTick));
+            const nextPush = rem.enabled ? getNextPushInfo(rem, nowTick) : null;
+            const countdownLabel = !rem.enabled
+              ? 'Đang tắt'
+              : nextPush
+              ? getNextPushLabel(nextPush, nowTick)
+              : 'Chưa chọn ngày';
+            const inRepeatWindow = Boolean(rem.enabled && nextPush?.kind === 'repeat');
+            const isForeignTz = sched.timezone !== deviceTimezone;
+
             return (
               <div
                 key={rem.id}
-                className={`bg-white rounded-xl border p-3.5 flex items-start justify-between gap-3 shadow-2xs transition-opacity ${
-                  rem.enabled ? 'border-slate-200' : 'border-slate-200/70 opacity-60'
+                className={`bg-white rounded-xl border p-3.5 shadow-2xs transition-opacity ${
+                  !rem.enabled
+                    ? 'border-slate-200/70 opacity-60'
+                    : inRepeatWindow
+                    ? 'border-rose-200 bg-rose-50/20'
+                    : 'border-slate-200'
                 }`}
               >
-                <div className="min-w-0 flex-1 space-y-1.5">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-bold text-sm text-slate-900 break-words">
-                      {rem.title}
-                    </span>
-                    <span
-                      className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
-                        !rem.enabled
-                          ? 'bg-slate-100 text-slate-500'
-                          : isOverdue
-                          ? 'bg-rose-50 text-rose-700'
-                          : 'bg-[#FFF3EE] text-[#C94218]'
-                      }`}
-                    >
-                      {rem.enabled ? countdown : 'Đang tắt'}
-                    </span>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600">
-                    <span className="inline-flex items-center gap-1 font-mono-num font-semibold text-slate-800">
-                      <Clock className="w-3 h-3 text-[#E85627]" />
-                      {formatReminderDisplay(rem.remindAt)}
-                    </span>
-                    <span className="inline-flex items-center gap-1 text-slate-500">
-                      <BellRing className="w-3 h-3 text-[#F79A2E]" />
-                      {rem.leadMinutes > 0 ? `Báo trước ${rem.leadMinutes} phút` : 'Báo đúng giờ'}
-                    </span>
-                    {rem.repeat !== 'none' && (
-                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 font-semibold text-[10px]">
-                        <Repeat className="w-2.5 h-2.5" />
-                        {REPEAT_LABELS[rem.repeat]}
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    {/* Prominent 12h Clock + Live Countdown */}
+                    <div className="flex items-baseline gap-2 flex-wrap">
+                      <span className="font-mono-num text-2xl font-extrabold tracking-tight text-slate-900 leading-none">
+                        {clockMain}
                       </span>
+                      <span className="text-xs font-bold text-[#E85627]">{t12.period}</span>
+                      <span
+                        className={`ml-auto sm:ml-1 px-2 py-0.5 rounded-md text-[11px] font-bold font-mono-num ${
+                          !rem.enabled
+                            ? 'bg-slate-100 text-slate-500'
+                            : !nextPush
+                            ? 'bg-slate-100 text-slate-500'
+                            : nextPush.kind === 'repeat'
+                            ? 'bg-rose-100 text-rose-700'
+                            : nextPush.kind === 'pre'
+                            ? 'bg-amber-50 text-amber-800'
+                            : 'bg-[#FFF3EE] text-[#C94218]'
+                        }`}
+                      >
+                        {countdownLabel}
+                      </span>
+                    </div>
+
+                    {/* Title */}
+                    <div className="font-bold text-sm text-slate-900 break-words leading-snug">
+                      {rem.title}
+                    </div>
+
+                    {/* Weekday Strip */}
+                    <div className="flex items-center gap-1 flex-wrap pt-0.5">
+                      {WEEKDAY_OPTIONS.map((day) => {
+                        const active = sched.weekdays.includes(day.value);
+                        return (
+                          <span
+                            key={day.value}
+                            className={`w-6 h-6 inline-flex items-center justify-center rounded-md text-[10px] font-bold ${
+                              active
+                                ? 'bg-[#FFF3EE] text-[#C94218]'
+                                : 'text-slate-300 bg-slate-50'
+                            }`}
+                          >
+                            {day.short}
+                          </span>
+                        );
+                      })}
+                    </div>
+
+                    {/* Schedule Details */}
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
+                      <span className="inline-flex items-center gap-1 font-mono-num">
+                        <Globe className="w-3 h-3 text-slate-400" />
+                        {isForeignTz ? `${sched.timezone} (${offsetLabel})` : offsetLabel}
+                      </span>
+                      {sched.leadMinutes > 0 && (
+                        <span className="inline-flex items-center gap-1">
+                          <BellRing className="w-3 h-3 text-[#F79A2E]" />
+                          Báo trước {sched.leadMinutes}p
+                        </span>
+                      )}
+                      {sched.repeatAfterMinutes > 0 && (
+                        <span className="inline-flex items-center gap-1">
+                          <RotateCw className="w-3 h-3 text-[#E85627]" />
+                          Nhắc lại mỗi {sched.repeatAfterMinutes}p (tối đa 1g)
+                        </span>
+                      )}
+                    </div>
+
+                    {rem.note && (
+                      <div className="text-xs text-slate-500 break-words">{rem.note}</div>
+                    )}
+
+                    {inRepeatWindow && nextPush && (
+                      <div className="pt-1">
+                        <button
+                          type="button"
+                          onClick={() => dismissCurrentOccurrence(rem.id, nextPush.occKey)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer transition-colors"
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                          <span>Đã xong</span>
+                        </button>
+                      </div>
                     )}
                   </div>
 
-                  {rem.note && (
-                    <div className="text-xs text-slate-500 break-words">{rem.note}</div>
-                  )}
-                </div>
-
-                {/* Controls */}
-                <div className="flex flex-col items-end gap-2 shrink-0">
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={rem.enabled}
-                    onClick={() => toggleEnabled(rem.id)}
-                    title={rem.enabled ? 'Tắt nhắc nhở' : 'Bật nhắc nhở'}
-                    className={`w-10 h-6 rounded-full p-0.5 transition-colors cursor-pointer ${
-                      rem.enabled ? 'bg-[#E85627]' : 'bg-slate-300'
-                    }`}
-                  >
-                    <span
-                      className={`block w-5 h-5 rounded-full bg-white shadow-xs transition-transform ${
-                        rem.enabled ? 'translate-x-4' : 'translate-x-0'
+                  {/* Controls */}
+                  <div className="flex flex-col items-end gap-2.5 shrink-0">
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={rem.enabled}
+                      onClick={() => toggleEnabled(rem.id)}
+                      title={rem.enabled ? 'Tắt nhắc nhở' : 'Bật nhắc nhở'}
+                      className={`w-10 h-6 rounded-full p-0.5 transition-colors cursor-pointer ${
+                        rem.enabled ? 'bg-[#E85627]' : 'bg-slate-300'
                       }`}
-                    />
-                  </button>
+                    >
+                      <span
+                        className={`block w-5 h-5 rounded-full bg-white shadow-xs transition-transform ${
+                          rem.enabled ? 'translate-x-4' : 'translate-x-0'
+                        }`}
+                      />
+                    </button>
 
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => downloadReminderIcs(rem)}
-                      className="p-1 text-slate-400 hover:text-[#E85627] cursor-pointer"
-                      title="Lưu vào Lịch thiết bị (.ics) để báo màn hình khóa"
-                    >
-                      <CalendarPlus className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => openEdit(rem)}
-                      className="p-1 text-slate-400 hover:text-slate-800 cursor-pointer"
-                      title="Sửa"
-                    >
-                      <Edit3 className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => softDelete(rem.id)}
-                      className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
-                      title="Xóa vào Thùng rác"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    <div className="flex items-center gap-0.5">
+                      <button
+                        type="button"
+                        onClick={() => downloadReminderIcs(rem)}
+                        className="p-1.5 text-slate-400 hover:text-[#E85627] cursor-pointer rounded-lg hover:bg-[#FFF3EE]"
+                        title="Thêm vào Lịch thiết bị (.ics) để báo khi tắt màn hình"
+                      >
+                        <CalendarPlus className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openEdit(rem)}
+                        className="p-1.5 text-slate-400 hover:text-slate-800 cursor-pointer rounded-lg hover:bg-slate-100"
+                        title="Sửa"
+                      >
+                        <Edit3 className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => softDelete(rem.id)}
+                        className="p-1.5 text-slate-400 hover:text-rose-600 cursor-pointer rounded-lg hover:bg-rose-50"
+                        title="Xóa vào Thùng rác"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>

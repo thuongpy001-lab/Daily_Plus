@@ -1,104 +1,608 @@
-import { ReminderItem, ReminderRepeat } from '../types/hub';
+import { ReminderItem } from '../types/hub';
 
-export const REPEAT_LABELS: Record<ReminderRepeat, string> = {
-  none: 'Không lặp',
-  weekly: 'Lặp 1 tuần',
-  monthly: 'Lặp 1 tháng',
-  yearly: 'Lặp 1 năm',
-};
+export const MAX_REPEAT_AFTER_MINUTES = 60;
+export const MAX_REPEAT_WINDOW_MS = MAX_REPEAT_AFTER_MINUTES * 60_000;
+const DUE_GRACE_MS = 10 * 60_000;
+const FIRED_STORAGE_KEY = 'qltc_reminder_fired_v2';
+const FIRED_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
-export const LEAD_TIME_OPTIONS: { value: number; label: string }[] = [
-  { value: 0, label: 'Đúng giờ' },
-  { value: 5, label: 'Trước 5 phút' },
-  { value: 10, label: 'Trước 10 phút' },
-  { value: 15, label: 'Trước 15 phút' },
-  { value: 30, label: 'Trước 30 phút' },
-  { value: 60, label: 'Trước 1 giờ' },
+// Ordered Monday -> Sunday for Vietnam UX; values match JS Date.getDay() (0=Sun..6=Sat)
+export const WEEKDAY_OPTIONS: ReadonlyArray<{
+  value: number;
+  short: string;
+  label: string;
+  ics: string;
+}> = [
+  { value: 1, short: 'T2', label: 'Thứ 2', ics: 'MO' },
+  { value: 2, short: 'T3', label: 'Thứ 3', ics: 'TU' },
+  { value: 3, short: 'T4', label: 'Thứ 4', ics: 'WE' },
+  { value: 4, short: 'T5', label: 'Thứ 5', ics: 'TH' },
+  { value: 5, short: 'T6', label: 'Thứ 6', ics: 'FR' },
+  { value: 6, short: 'T7', label: 'Thứ 7', ics: 'SA' },
+  { value: 0, short: 'CN', label: 'Chủ nhật', ics: 'SU' },
 ];
 
-export function formatLocalDateTimeInput(date: Date): string {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  const hh = String(date.getHours()).padStart(2, '0');
-  const mm = String(date.getMinutes()).padStart(2, '0');
-  return `${y}-${m}-${d}T${hh}:${mm}`;
+export const COMMON_TIMEZONES: ReadonlyArray<{ value: string; label: string }> = [
+  { value: 'Asia/Ho_Chi_Minh', label: 'Việt Nam (GMT+7)' },
+  { value: 'Asia/Bangkok', label: 'Thái Lan (GMT+7)' },
+  { value: 'Asia/Singapore', label: 'Singapore (GMT+8)' },
+  { value: 'Asia/Taipei', label: 'Đài Loan (GMT+8)' },
+  { value: 'Asia/Tokyo', label: 'Nhật Bản (GMT+9)' },
+  { value: 'Asia/Seoul', label: 'Hàn Quốc (GMT+9)' },
+  { value: 'Australia/Sydney', label: 'Úc · Sydney' },
+  { value: 'Asia/Kolkata', label: 'Ấn Độ (GMT+5:30)' },
+  { value: 'Asia/Dubai', label: 'Dubai (GMT+4)' },
+  { value: 'Europe/London', label: 'Anh · London' },
+  { value: 'Europe/Paris', label: 'Pháp · Paris' },
+  { value: 'Europe/Berlin', label: 'Đức · Berlin' },
+  { value: 'America/New_York', label: 'Mỹ · New York' },
+  { value: 'America/Chicago', label: 'Mỹ · Chicago' },
+  { value: 'America/Los_Angeles', label: 'Mỹ · Los Angeles' },
+  { value: 'America/Toronto', label: 'Canada · Toronto' },
+  { value: 'UTC', label: 'UTC (GMT+0)' },
+];
+
+const WEEKDAY_NAME_TO_NUM: Record<string, number> = {
+  Sun: 0,
+  Mon: 1,
+  Tue: 2,
+  Wed: 3,
+  Thu: 4,
+  Fri: 5,
+  Sat: 6,
+};
+
+export function isValidTimezone(tz: string): boolean {
+  if (!tz) return false;
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
-export function parseLocalDateTime(dtStr: string): Date {
-  const [datePart, timePart = '09:00'] = dtStr.split('T');
-  const [y, m, d] = (datePart || '').split('-').map(Number);
-  const [hh, mm] = (timePart || '').split(':').map(Number);
-  if (!y || !m || !d) return new Date(dtStr);
-  return new Date(y, m - 1, d, isNaN(hh) ? 9 : hh, isNaN(mm) ? 0 : mm, 0, 0);
+export function getDefaultTimezone(): string {
+  try {
+    const detected = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (detected && isValidTimezone(detected)) return detected;
+  } catch {
+    // Fallback
+  }
+  return 'Asia/Ho_Chi_Minh';
 }
 
-export function getScheduledTimestamp(remindAt: string): number {
-  return parseLocalDateTime(remindAt).getTime();
+export function getTimezoneOptions(extraTz?: string): { value: string; label: string }[] {
+  const list = [...COMMON_TIMEZONES];
+  const candidates = [getDefaultTimezone(), extraTz].filter(
+    (tz): tz is string => Boolean(tz && isValidTimezone(tz))
+  );
+  for (const tz of candidates) {
+    if (!list.some((item) => item.value === tz)) {
+      list.unshift({ value: tz, label: `${tz} (${getTimezoneShortOffset(tz)})` });
+    }
+  }
+  return list;
 }
 
-export function getTriggerTimestamp(remindAt: string, leadMinutes: number): number {
-  return getScheduledTimestamp(remindAt) - Math.max(0, leadMinutes) * 60_000;
+export function getTimezoneShortOffset(timeZone: string, date = new Date()): string {
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      timeZoneName: 'shortOffset',
+    }).formatToParts(date);
+    const tzPart = parts.find((p) => p.type === 'timeZoneName')?.value;
+    if (tzPart) return tzPart;
+  } catch {
+    // Fallback
+  }
+  return timeZone;
 }
 
-export function advanceRemindAt(remindAt: string, repeat: ReminderRepeat): string {
-  if (repeat === 'none') return remindAt;
-  const base = parseLocalDateTime(remindAt);
-  const origDay = base.getDate();
+export function getTimezoneDisplayLabel(timeZone: string): string {
+  const match = COMMON_TIMEZONES.find((t) => t.value === timeZone);
+  if (match) return match.label;
+  return `${timeZone} (${getTimezoneShortOffset(timeZone)})`;
+}
 
-  if (repeat === 'weekly') {
-    base.setDate(base.getDate() + 7);
-  } else if (repeat === 'monthly') {
-    const targetMonth = base.getMonth() + 1;
-    base.setDate(1);
-    base.setMonth(targetMonth);
-    const maxDay = new Date(base.getFullYear(), base.getMonth() + 1, 0).getDate();
-    base.setDate(Math.min(origDay, maxDay));
-  } else if (repeat === 'yearly') {
-    const targetYear = base.getFullYear() + 1;
-    const origMonth = base.getMonth();
-    base.setDate(1);
-    base.setFullYear(targetYear, origMonth);
-    const maxDay = new Date(targetYear, origMonth + 1, 0).getDate();
-    base.setDate(Math.min(origDay, maxDay));
+export interface ZonedParts {
+  year: number;
+  month: number;
+  day: number;
+  weekday: number; // 0=Sun..6=Sat
+  hour: number;
+  minute: number;
+  second: number;
+}
+
+export function getZonedParts(utcMs: number, timeZone: string): ZonedParts {
+  const safeTz = isValidTimezone(timeZone) ? timeZone : getDefaultTimezone();
+  const fmt = new Intl.DateTimeFormat('en-US', {
+    timeZone: safeTz,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    weekday: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  });
+  const parts = fmt.formatToParts(new Date(utcMs));
+  const getNum = (type: Intl.DateTimeFormatPartTypes, fallback = 0) => {
+    const raw = parts.find((p) => p.type === type)?.value;
+    const n = raw ? parseInt(raw, 10) : NaN;
+    return Number.isFinite(n) ? n : fallback;
+  };
+  const weekdayStr = parts.find((p) => p.type === 'weekday')?.value || 'Sun';
+  const rawHour = getNum('hour', 0);
+  return {
+    year: getNum('year', 2026),
+    month: getNum('month', 1),
+    day: getNum('day', 1),
+    weekday: WEEKDAY_NAME_TO_NUM[weekdayStr] ?? 0,
+    hour: rawHour === 24 ? 0 : rawHour,
+    minute: getNum('minute', 0),
+    second: getNum('second', 0),
+  };
+}
+
+export function zonedWallTimeToUtcMs(
+  year: number,
+  month: number,
+  day: number,
+  hour: number,
+  minute: number,
+  timeZone: string
+): number {
+  const targetAsUtc = Date.UTC(year, month - 1, day, hour, minute, 0, 0);
+  let guess = targetAsUtc;
+  for (let i = 0; i < 2; i += 1) {
+    const observed = getZonedParts(guess, timeZone);
+    const observedAsUtc = Date.UTC(
+      observed.year,
+      observed.month - 1,
+      observed.day,
+      observed.hour,
+      observed.minute,
+      observed.second,
+      0
+    );
+    const diff = targetAsUtc - observedAsUtc;
+    guess += diff;
+    if (diff === 0) break;
+  }
+  return guess;
+}
+
+export function to12Hour(hour24: number, minute: number): {
+  hour12: number;
+  minute: number;
+  period: 'AM' | 'PM';
+} {
+  const h = Math.min(23, Math.max(0, Math.floor(hour24) || 0));
+  const m = Math.min(59, Math.max(0, Math.floor(minute) || 0));
+  const period: 'AM' | 'PM' = h >= 12 ? 'PM' : 'AM';
+  const hour12 = h % 12 === 0 ? 12 : h % 12;
+  return { hour12, minute: m, period };
+}
+
+export function to24HourString(hour12: number, minute: number, period: 'AM' | 'PM'): string {
+  const h12 = Math.min(12, Math.max(1, Math.floor(hour12) || 12));
+  const m = Math.min(59, Math.max(0, Math.floor(minute) || 0));
+  let h24 = h12 % 12;
+  if (period === 'PM') h24 += 12;
+  return `${String(h24).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+
+export function parseTimeOfDay(remindAt: string): { hour24: number; minute: number; timeStr: string } {
+  const raw = String(remindAt || '').trim();
+  const timePart = raw.includes('T') ? raw.split('T')[1] || '' : raw;
+  const match = timePart.match(/^(\d{1,2}):(\d{1,2})/);
+  if (match) {
+    const h = Math.min(23, Math.max(0, parseInt(match[1], 10)));
+    const m = Math.min(59, Math.max(0, parseInt(match[2], 10)));
+    return {
+      hour24: h,
+      minute: m,
+      timeStr: `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`,
+    };
+  }
+  return { hour24: 9, minute: 0, timeStr: '09:00' };
+}
+
+export function formatTime12h(remindAt: string): string {
+  const { hour24, minute } = parseTimeOfDay(remindAt);
+  const { hour12, period } = to12Hour(hour24, minute);
+  return `${String(hour12).padStart(2, '0')}:${String(minute).padStart(2, '0')} ${period}`;
+}
+
+export function normalizeWeekdays(weekdays: unknown, fallbackRemindAt?: string): number[] {
+  if (Array.isArray(weekdays)) {
+    const unique = new Set<number>();
+    for (const v of weekdays) {
+      const n = typeof v === 'number' ? Math.floor(v) : parseInt(String(v), 10);
+      if (Number.isInteger(n) && n >= 0 && n <= 6) {
+        unique.add(n);
+      }
+    }
+    if (unique.size > 0) {
+      return WEEKDAY_OPTIONS.map((o) => o.value).filter((d) => unique.has(d));
+    }
+  }
+  // Legacy fallback: derive weekday from legacy YYYY-MM-DDTHH:mm if present
+  if (fallbackRemindAt && fallbackRemindAt.includes('T')) {
+    const [datePart] = fallbackRemindAt.split('T');
+    const [y, m, d] = (datePart || '').split('-').map(Number);
+    if (y && m && d) {
+      const dt = new Date(y, m - 1, d);
+      if (!isNaN(dt.getTime())) return [dt.getDay()];
+    }
+  }
+  return [];
+}
+
+export function formatWeekdaysSummary(weekdays: number[]): string {
+  if (weekdays.length === 0) return 'Chưa chọn ngày';
+  if (weekdays.length === 7) return 'Hằng ngày';
+  const sorted = [...weekdays].sort((a, b) => a - b);
+  if (sorted.length === 5 && sorted.join(',') === '1,2,3,4,5') return 'T2 – T6';
+  if (sorted.length === 2 && sorted.join(',') === '0,6') return 'T7, CN';
+  return WEEKDAY_OPTIONS.filter((o) => weekdays.includes(o.value))
+    .map((o) => o.short)
+    .join(', ');
+}
+
+export interface NormalizedReminderSchedule {
+  timeStr: string;
+  hour24: number;
+  minute: number;
+  timezone: string;
+  weekdays: number[];
+  leadMinutes: number;
+  repeatAfterMinutes: number;
+}
+
+export function normalizeReminderSchedule(rem: ReminderItem): NormalizedReminderSchedule {
+  const { hour24, minute, timeStr } = parseTimeOfDay(rem.remindAt);
+  const timezone = rem.timezone && isValidTimezone(rem.timezone) ? rem.timezone : getDefaultTimezone();
+  const weekdays = normalizeWeekdays(rem.weekdays, rem.remindAt);
+  const leadMinutes = Math.min(720, Math.max(0, Math.floor(Number(rem.leadMinutes) || 0)));
+  const repeatAfterMinutes = Math.min(
+    MAX_REPEAT_AFTER_MINUTES,
+    Math.max(0, Math.floor(Number(rem.repeatAfterMinutes) || 0))
+  );
+  return {
+    timeStr,
+    hour24,
+    minute,
+    timezone,
+    weekdays,
+    leadMinutes,
+    repeatAfterMinutes,
+  };
+}
+
+export interface ReminderOccurrence {
+  occKey: string; // YYYY-MM-DD@HH:mm in reminder timezone
+  year: number;
+  month: number;
+  day: number;
+  weekday: number;
+  scheduledMs: number;
+}
+
+export function getReminderOccurrences(
+  sched: NormalizedReminderSchedule,
+  nowMs: number,
+  daysBack = 1,
+  daysForward = 8
+): ReminderOccurrence[] {
+  if (sched.weekdays.length === 0) return [];
+  const weekdaySet = new Set(sched.weekdays);
+  const nowParts = getZonedParts(nowMs, sched.timezone);
+  const baseUtcDay = Date.UTC(nowParts.year, nowParts.month - 1, nowParts.day, 12, 0, 0);
+  const out: ReminderOccurrence[] = [];
+
+  for (let offset = -daysBack; offset <= daysForward; offset += 1) {
+    const probe = new Date(baseUtcDay + offset * 86_400_000);
+    const y = probe.getUTCFullYear();
+    const m = probe.getUTCMonth() + 1;
+    const d = probe.getUTCDate();
+    const wd = probe.getUTCDay();
+    if (!weekdaySet.has(wd)) continue;
+
+    const scheduledMs = zonedWallTimeToUtcMs(y, m, d, sched.hour24, sched.minute, sched.timezone);
+    const occKey = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}@${sched.timeStr}`;
+    out.push({ occKey, year: y, month: m, day: d, weekday: wd, scheduledMs });
   }
 
-  return formatLocalDateTimeInput(base);
+  return out.sort((a, b) => a.scheduledMs - b.scheduledMs);
 }
 
-export function formatReminderDisplay(remindAt: string): string {
-  const d = parseLocalDateTime(remindAt);
-  if (isNaN(d.getTime())) return remindAt;
-  const dd = String(d.getDate()).padStart(2, '0');
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
-  const yyyy = d.getFullYear();
-  const hh = String(d.getHours()).padStart(2, '0');
-  const min = String(d.getMinutes()).padStart(2, '0');
-  return `${hh}:${min} · ${dd}/${mm}/${yyyy}`;
+export function isOccurrenceDismissed(rem: ReminderItem, occKey: string): boolean {
+  return rem.lastNotifiedFor === `done:${occKey}`;
 }
 
-export function formatRelativeCountdown(remindAt: string, nowMs = Date.now()): string {
-  const diffMs = getScheduledTimestamp(remindAt) - nowMs;
-  if (diffMs < 0) {
-    const pastMins = Math.abs(Math.round(diffMs / 60_000));
-    if (pastMins < 60) return `Đã qua ${pastMins} phút`;
-    const pastHours = Math.floor(pastMins / 60);
-    if (pastHours < 24) return `Đã qua ${pastHours} giờ`;
-    return `Đã qua ${Math.floor(pastHours / 24)} ngày`;
+export function makeDismissedKey(occKey: string): string {
+  return `done:${occKey}`.slice(0, 40);
+}
+
+export interface NextPushInfo {
+  targetMs: number;
+  scheduledMs: number;
+  kind: 'pre' | 'due' | 'repeat';
+  occKey: string;
+}
+
+export function getNextPushInfo(rem: ReminderItem, nowMs = Date.now()): NextPushInfo | null {
+  const sched = normalizeReminderSchedule(rem);
+  if (sched.weekdays.length === 0) return null;
+
+  const occurrences = getReminderOccurrences(sched, nowMs, 1, 8);
+  const leadMs = sched.leadMinutes * 60_000;
+  const repeatMs = sched.repeatAfterMinutes * 60_000;
+
+  for (const occ of occurrences) {
+    if (isOccurrenceDismissed(rem, occ.occKey)) continue;
+
+    if (nowMs >= occ.scheduledMs) {
+      const elapsed = nowMs - occ.scheduledMs;
+      if (repeatMs > 0 && elapsed <= MAX_REPEAT_WINDOW_MS) {
+        const nextStep = Math.floor(elapsed / repeatMs) + 1;
+        const nextRepeatMs = occ.scheduledMs + nextStep * repeatMs;
+        if (nextRepeatMs <= occ.scheduledMs + MAX_REPEAT_WINDOW_MS) {
+          return {
+            targetMs: nextRepeatMs,
+            scheduledMs: occ.scheduledMs,
+            kind: 'repeat',
+            occKey: occ.occKey,
+          };
+        }
+      }
+      continue;
+    }
+
+    if (leadMs > 0) {
+      const preMs = occ.scheduledMs - leadMs;
+      if (nowMs < preMs) {
+        return {
+          targetMs: preMs,
+          scheduledMs: occ.scheduledMs,
+          kind: 'pre',
+          occKey: occ.occKey,
+        };
+      }
+    }
+
+    return {
+      targetMs: occ.scheduledMs,
+      scheduledMs: occ.scheduledMs,
+      kind: 'due',
+      occKey: occ.occKey,
+    };
   }
-  const mins = Math.ceil(diffMs / 60_000);
-  if (mins <= 1) return 'Sắp đến giờ';
-  if (mins < 60) return `Còn ${mins} phút`;
-  const hours = Math.floor(mins / 60);
-  const remMins = mins % 60;
-  if (hours < 24) {
-    return remMins > 0 ? `Còn ${hours}g ${remMins}p` : `Còn ${hours} giờ`;
-  }
-  const days = Math.floor(hours / 24);
-  return `Còn ${days} ngày`;
+
+  return null;
 }
 
-export async function requestDeviceNotificationPermission(): Promise<NotificationPermission | 'unsupported'> {
+export function formatCountdownLive(targetMs: number, nowMs = Date.now()): string {
+  const diffSec = Math.max(0, Math.floor((targetMs - nowMs) / 1000));
+  if (diffSec === 0) return '00s';
+  const days = Math.floor(diffSec / 86400);
+  const hours = Math.floor((diffSec % 86400) / 3600);
+  const mins = Math.floor((diffSec % 3600) / 60);
+  const secs = diffSec % 60;
+
+  if (days > 0) {
+    return `${days} ngày ${String(hours).padStart(2, '0')}g ${String(mins).padStart(2, '0')}p`;
+  }
+  if (hours > 0) {
+    return `${hours}g ${String(mins).padStart(2, '0')}p ${String(secs).padStart(2, '0')}s`;
+  }
+  if (mins > 0) {
+    return `${mins}p ${String(secs).padStart(2, '0')}s`;
+  }
+  return `${secs}s`;
+}
+
+export function getNextPushLabel(info: NextPushInfo, nowMs = Date.now()): string {
+  const text = formatCountdownLive(info.targetMs, nowMs);
+  if (info.kind === 'pre') return `Báo trước sau ${text}`;
+  if (info.kind === 'repeat') return `Nhắc lại sau ${text}`;
+  return `Push sau ${text}`;
+}
+
+export function getReminderSortTimestamp(rem: ReminderItem, nowMs = Date.now()): number {
+  const info = getNextPushInfo(rem, nowMs);
+  return info ? info.targetMs : Number.MAX_SAFE_INTEGER;
+}
+
+// --- Synchronous single-fire deduplication acrossStrictMode, events, and browser tabs ---
+const firedMemory = new Set<string>();
+
+function readFiredMap(nowMs: number): Record<string, number> {
+  const map: Record<string, number> = {};
+  try {
+    const raw = localStorage.getItem(FIRED_STORAGE_KEY);
+    if (!raw) return map;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object') {
+      for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+        if (typeof v === 'number' && nowMs - v < FIRED_TTL_MS) {
+          map[k] = v;
+        }
+      }
+    }
+  } catch {
+    // Ignore storage parse error
+  }
+  return map;
+}
+
+function writeFiredMap(map: Record<string, number>): void {
+  try {
+    localStorage.setItem(FIRED_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage quota error
+  }
+}
+
+function hasFiredSlot(slotKey: string, map: Record<string, number>): boolean {
+  return firedMemory.has(slotKey) || Object.prototype.hasOwnProperty.call(map, slotKey);
+}
+
+function markSlotFired(slotKey: string, map: Record<string, number>, nowMs: number): void {
+  firedMemory.add(slotKey);
+  map[slotKey] = nowMs;
+}
+
+export function clearReminderFiredSlots(reminderId: string): void {
+  const needle = `:${reminderId}:`;
+  for (const key of Array.from(firedMemory)) {
+    if (key.includes(needle)) firedMemory.delete(key);
+  }
+  try {
+    const raw = localStorage.getItem(FIRED_STORAGE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as Record<string, number>;
+    let changed = false;
+    for (const key of Object.keys(parsed)) {
+      if (key.includes(needle)) {
+        delete parsed[key];
+        changed = true;
+      }
+    }
+    if (changed) writeFiredMap(parsed);
+  } catch {
+    // Ignore
+  }
+}
+
+export interface DueReminderNotification {
+  reminderId: string;
+  occKey: string;
+  stage: 'pre' | 'due' | 'repeat';
+  title: string;
+  body: string;
+  tag: string;
+}
+
+export function collectDueReminderNotifications(
+  reminders: ReminderItem[],
+  nowMs = Date.now()
+): DueReminderNotification[] {
+  if (!reminders || reminders.length === 0) return [];
+
+  const firedMap = readFiredMap(nowMs);
+  let mapDirty = false;
+  const toSend: DueReminderNotification[] = [];
+
+  for (const rem of reminders) {
+    if (rem.deletedAt || !rem.enabled) continue;
+    const sched = normalizeReminderSchedule(rem);
+    if (sched.weekdays.length === 0) continue;
+
+    const occurrences = getReminderOccurrences(sched, nowMs, 1, 2);
+    const leadMs = sched.leadMinutes * 60_000;
+    const repeatMs = sched.repeatAfterMinutes * 60_000;
+    const timeLabel = formatTime12h(sched.timeStr);
+    const noteSuffix = rem.note ? ` — ${rem.note}` : '';
+
+    for (const occ of occurrences) {
+      if (isOccurrenceDismissed(rem, occ.occKey)) continue;
+
+      const preKey = `pre:${rem.id}:${occ.occKey}`;
+      const dueKey = `due:${rem.id}:${occ.occKey}`;
+
+      if (nowMs >= occ.scheduledMs) {
+        const elapsed = nowMs - occ.scheduledMs;
+
+        // Suppress stale pre-alert once due time has arrived
+        if (!hasFiredSlot(preKey, firedMap)) {
+          markSlotFired(preKey, firedMap, nowMs);
+          mapDirty = true;
+        }
+
+        if (repeatMs > 0) {
+          // Hard stop: never re-push once past 1 hour after scheduled time
+          if (elapsed > MAX_REPEAT_WINDOW_MS) continue;
+
+          const step = Math.floor(elapsed / repeatMs);
+          // Silently mark earlier skipped slots so unlocking never spams multiple alerts
+          if (step > 0) {
+            if (!hasFiredSlot(dueKey, firedMap)) {
+              markSlotFired(dueKey, firedMap, nowMs);
+              mapDirty = true;
+            }
+            for (let k = 1; k < step; k += 1) {
+              const prevKey = `rep:${rem.id}:${occ.occKey}:${k}`;
+              if (!hasFiredSlot(prevKey, firedMap)) {
+                markSlotFired(prevKey, firedMap, nowMs);
+                mapDirty = true;
+              }
+            }
+          }
+
+          const latestKey = step === 0 ? dueKey : `rep:${rem.id}:${occ.occKey}:${step}`;
+          if (!hasFiredSlot(latestKey, firedMap)) {
+            markSlotFired(latestKey, firedMap, nowMs);
+            mapDirty = true;
+            const elapsedMins = Math.max(1, Math.round(elapsed / 60_000));
+            toSend.push({
+              reminderId: rem.id,
+              occKey: occ.occKey,
+              stage: step === 0 ? 'due' : 'repeat',
+              title: step === 0 ? rem.title : `Nhắc lại: ${rem.title}`,
+              body:
+                step === 0
+                  ? `Đến giờ hẹn (${timeLabel})${noteSuffix}`
+                  : `Lúc ${timeLabel} (trễ ${elapsedMins} phút)${noteSuffix}`,
+              tag: latestKey,
+            });
+          }
+        } else if (elapsed <= DUE_GRACE_MS) {
+          if (!hasFiredSlot(dueKey, firedMap)) {
+            markSlotFired(dueKey, firedMap, nowMs);
+            mapDirty = true;
+            toSend.push({
+              reminderId: rem.id,
+              occKey: occ.occKey,
+              stage: 'due',
+              title: rem.title,
+              body: `Đến giờ hẹn (${timeLabel})${noteSuffix}`,
+              tag: dueKey,
+            });
+          }
+        }
+      } else if (leadMs > 0 && nowMs >= occ.scheduledMs - leadMs) {
+        if (!hasFiredSlot(preKey, firedMap)) {
+          markSlotFired(preKey, firedMap, nowMs);
+          mapDirty = true;
+          const minsLeft = Math.max(1, Math.round((occ.scheduledMs - nowMs) / 60_000));
+          toSend.push({
+            reminderId: rem.id,
+            occKey: occ.occKey,
+            stage: 'pre',
+            title: `Sắp đến giờ (${minsLeft}p nữa): ${rem.title}`,
+            body: `Lúc ${timeLabel}${noteSuffix}`,
+            tag: preKey,
+          });
+        }
+      }
+    }
+  }
+
+  if (mapDirty) {
+    writeFiredMap(firedMap);
+  }
+
+  return toSend;
+}
+
+export async function requestDeviceNotificationPermission(): Promise<
+  NotificationPermission | 'unsupported'
+> {
   if (typeof window === 'undefined' || !('Notification' in window)) {
     return 'unsupported';
   }
@@ -106,8 +610,7 @@ export async function requestDeviceNotificationPermission(): Promise<Notificatio
     return 'granted';
   }
   try {
-    const result = await Notification.requestPermission();
-    return result;
+    return await Notification.requestPermission();
   } catch {
     return Notification.permission;
   }
@@ -130,24 +633,25 @@ export async function sendLockScreenNotification(
     icon: '/pwa-192x192.png',
     badge: '/pwa-192x192.png',
     tag: tag || `rem_${Date.now()}`,
-    renotify: true,
+    renotify: false,
     requireInteraction: true,
     vibrate: [200, 100, 200],
+    data: { url: '/' },
   } as NotificationOptions;
 
-  try {
-    if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
+  if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
+    try {
       const reg = await Promise.race([
         navigator.serviceWorker.ready,
-        new Promise<null>((resolve) => setTimeout(() => resolve(null), 1200)),
+        new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 1800)),
       ]);
       if (reg && typeof reg.showNotification === 'function') {
         await reg.showNotification(title, options);
         return true;
       }
+    } catch {
+      // Fall through to window.Notification
     }
-  } catch {
-    // Fallback to Notification constructor below
   }
 
   try {
@@ -158,44 +662,99 @@ export async function sendLockScreenNotification(
   }
 }
 
-function toIcsLocalStamp(date: Date): string {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  const hh = String(date.getHours()).padStart(2, '0');
-  const mm = String(date.getMinutes()).padStart(2, '0');
-  return `${y}${m}${d}T${hh}${mm}00`;
+function escapeIcsText(text: string): string {
+  return String(text || '')
+    .replace(/\\/g, '\\\\')
+    .replace(/\n/g, '\\n')
+    .replace(/,/g, '\\,')
+    .replace(/;/g, '\\;');
 }
 
 export function downloadReminderIcs(reminder: ReminderItem): void {
-  const start = parseLocalDateTime(reminder.remindAt);
-  const end = new Date(start.getTime() + 15 * 60_000);
-  const lead = Math.max(0, reminder.leadMinutes || 0);
-  const rrule =
-    reminder.repeat === 'weekly'
-      ? 'RRULE:FREQ=WEEKLY'
-      : reminder.repeat === 'monthly'
-      ? 'RRULE:FREQ=MONTHLY'
-      : reminder.repeat === 'yearly'
-      ? 'RRULE:FREQ=YEARLY'
-      : '';
+  const sched = normalizeReminderSchedule(reminder);
+  const nowMs = Date.now();
+  const upcoming = getReminderOccurrences(sched, nowMs, 0, 8).find(
+    (occ) => occ.scheduledMs >= nowMs
+  );
+  const parts = upcoming
+    ? {
+        year: upcoming.year,
+        month: upcoming.month,
+        day: upcoming.day,
+        hour: sched.hour24,
+        minute: sched.minute,
+      }
+    : getZonedParts(nowMs, sched.timezone);
+
+  const stamp = `${parts.year}${String(parts.month).padStart(2, '0')}${String(parts.day).padStart(
+    2,
+    '0'
+  )}T${String(sched.hour24).padStart(2, '0')}${String(sched.minute).padStart(2, '0')}00`;
+
+  const endDate = new Date(
+    Date.UTC(parts.year, parts.month - 1, parts.day, sched.hour24, sched.minute + 15)
+  );
+  const endStamp = `${endDate.getUTCFullYear()}${String(endDate.getUTCMonth() + 1).padStart(
+    2,
+    '0'
+  )}${String(endDate.getUTCDate()).padStart(2, '0')}T${String(endDate.getUTCHours()).padStart(
+    2,
+    '0'
+  )}${String(endDate.getUTCMinutes()).padStart(2, '0')}00`;
+
+  const byDay = WEEKDAY_OPTIONS.filter((o) => sched.weekdays.includes(o.value))
+    .map((o) => o.ics)
+    .join(',');
+
+  const alarms: string[] = [];
+  const summary = escapeIcsText(reminder.title);
+
+  if (sched.leadMinutes > 0) {
+    alarms.push(
+      'BEGIN:VALARM',
+      'ACTION:DISPLAY',
+      `DESCRIPTION:Sắp đến giờ (${sched.leadMinutes}p nữa): ${summary}`,
+      `TRIGGER:-PT${sched.leadMinutes}M`,
+      'END:VALARM'
+    );
+  }
+
+  alarms.push(
+    'BEGIN:VALARM',
+    'ACTION:DISPLAY',
+    `DESCRIPTION:${summary}`,
+    'TRIGGER:PT0M',
+    'END:VALARM'
+  );
+
+  if (sched.repeatAfterMinutes > 0) {
+    for (
+      let offset = sched.repeatAfterMinutes;
+      offset <= MAX_REPEAT_AFTER_MINUTES;
+      offset += sched.repeatAfterMinutes
+    ) {
+      alarms.push(
+        'BEGIN:VALARM',
+        'ACTION:DISPLAY',
+        `DESCRIPTION:Nhắc lại: ${summary}`,
+        `TRIGGER:PT${offset}M`,
+        'END:VALARM'
+      );
+    }
+  }
 
   const lines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//QuanLyTaiChinh//NhacNho//VI',
+    'PRODID:-//HuTaiChinh//NhacNho//VI',
     'BEGIN:VEVENT',
-    `UID:${reminder.id}@taichinh.local`,
-    `DTSTART:${toIcsLocalStamp(start)}`,
-    `DTEND:${toIcsLocalStamp(end)}`,
-    `SUMMARY:${reminder.title.replace(/\n/g, ' ')}`,
-    reminder.note ? `DESCRIPTION:${reminder.note.replace(/\n/g, ' ')}` : '',
-    rrule,
-    'BEGIN:VALARM',
-    'ACTION:DISPLAY',
-    `DESCRIPTION:${reminder.title.replace(/\n/g, ' ')}`,
-    `TRIGGER:-PT${lead}M`,
-    'END:VALARM',
+    `UID:${reminder.id}@hutaichinh.app`,
+    `DTSTART;TZID=${sched.timezone}:${stamp}`,
+    `DTEND;TZID=${sched.timezone}:${endStamp}`,
+    `SUMMARY:${summary}`,
+    reminder.note ? `DESCRIPTION:${escapeIcsText(reminder.note)}` : '',
+    byDay ? `RRULE:FREQ=WEEKLY;BYDAY=${byDay}` : '',
+    ...alarms,
     'END:VEVENT',
     'END:VCALENDAR',
   ]
@@ -206,7 +765,9 @@ export function downloadReminderIcs(reminder: ReminderItem): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `nhacnho_${reminder.title.slice(0, 20).replace(/[^a-zA-Z0-9\u00C0-\u1EF9]+/g, '_')}.ics`;
+  a.download = `nhacnho_${reminder.title
+    .slice(0, 20)
+    .replace(/[^a-zA-Z0-9\u00C0-\u1EF9]+/g, '_')}.ics`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
