@@ -52,6 +52,7 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
+          navigateFallbackDenylist: [/^\/__\//],
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           globIgnores: [
             '**/index-standalone.html',
@@ -60,6 +61,7 @@ export default defineConfig(() => {
             '**/assets/aistudio/image_d0029848.png',
             '**/assets/aistudio/image_af9971b9.png',
             '**/assets/aistudio/image_ffc33af4.png',
+            '**/assets/aistudio/image_b603ee0c.png',
           ],
           runtimeCaching: [
             {

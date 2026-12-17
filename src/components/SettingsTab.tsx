@@ -31,9 +31,10 @@ import {
   numberToVietnameseWords,
   parseFormattedNumber,
 } from '../utils/formatters';
-import { compressImageFile } from '../utils/imageUtils';
+import { compressImageFile, saveLoginBackgroundFromFile } from '../utils/imageUtils';
 import { FundIcon } from './FundIcon';
 import { PinModal } from './hub/PinModal';
+import { AuthErrorKind, AuthErrorNotice } from './AuthErrorNotice';
 
 interface SettingsTabProps {
   settings: AppSettings;
@@ -44,6 +45,9 @@ interface SettingsTabProps {
   isSyncing: boolean;
   isSigningIn: boolean;
   authError: string | null;
+  authErrorKind: AuthErrorKind | null;
+  isRecheckingDomain?: boolean;
+  onRecheckDomain?: () => Promise<void>;
   userEmail: string;
   userPhotoUrl: string;
   customAvatarUrl: string;
@@ -88,6 +92,9 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   isSyncing,
   isSigningIn,
   authError,
+  authErrorKind,
+  isRecheckingDomain = false,
+  onRecheckDomain,
   userEmail,
   userPhotoUrl,
   customAvatarUrl,
@@ -284,16 +291,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
     setBgError(null);
     setIsProcessingBg(true);
     try {
-      let dataUrl = await compressImageFile(file, 1280, 0.72, false);
-      let saved = onChangeLoginBg(dataUrl);
-      if (!saved) {
-        dataUrl = await compressImageFile(file, 960, 0.58, false);
-        saved = onChangeLoginBg(dataUrl);
-      }
-      if (!saved) {
-        dataUrl = await compressImageFile(file, 720, 0.48, false);
-        saved = onChangeLoginBg(dataUrl);
-      }
+      const saved = await saveLoginBackgroundFromFile(file, onChangeLoginBg);
       if (!saved) {
         setBgError('Ảnh quá lớn so với bộ nhớ thiết bị. Vui lòng chọn ảnh nhẹ hơn.');
       } else {
@@ -488,9 +486,13 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
             )}
 
             {authError && !isSignedIn && (
-              <div className="px-3.5 py-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium">
-                {authError}
-              </div>
+              <AuthErrorNotice
+                message={authError}
+                kind={authErrorKind}
+                variant="light"
+                isRechecking={isRecheckingDomain}
+                onRecheckDomain={onRecheckDomain}
+              />
             )}
 
             {/* 3. Two-Column Quick Action Row */}
@@ -1182,7 +1184,12 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
               {activeModal === 'loginBg' && (
                 <div className="space-y-4">
                   <div className="flex items-center justify-between">
-                    <h2 className="text-base font-bold text-slate-900">Ảnh nền đăng nhập</h2>
+                    <div>
+                      <h2 className="text-base font-bold text-slate-900">Ảnh nền đăng nhập</h2>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        Tự động căn chuẩn tỷ lệ 390×844
+                      </p>
+                    </div>
                     <button
                       type="button"
                       onClick={() => setActiveModal(null)}
@@ -1193,16 +1200,13 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                     </button>
                   </div>
 
-                  <div className="w-full h-44 rounded-2xl overflow-hidden bg-slate-900 border border-slate-200">
+                  <div className="w-32 aspect-[390/844] mx-auto rounded-2xl overflow-hidden bg-slate-900 border border-slate-200 relative shadow-inner">
                     <img
                       src={loginBgUrl || DEFAULT_LOGIN_BG_URL}
                       alt="Xem trước ảnh nền"
-                      className={
-                        loginBgUrl
-                          ? 'w-full h-full object-cover object-center'
-                          : 'w-full h-full object-cover object-[center_45%] scale-[1.24]'
-                      }
+                      className="w-full h-full object-cover object-center"
                     />
+                    <div className="absolute inset-x-0 bottom-0 h-[68%] rounded-tl-[20px] bg-gradient-to-b from-[#6e6b69]/70 via-[#3a3837]/82 to-[#141415]/95 border-t border-white/20 pointer-events-none" />
                   </div>
 
                   {bgError && (

@@ -65,6 +65,89 @@ export async function compressImageFile(
   });
 }
 
+export const LOGIN_BG_PRESETS: ReadonlyArray<{
+  width: number;
+  height: number;
+  quality: number;
+}> = [
+  { width: 780, height: 1688, quality: 0.82 },
+  { width: 585, height: 1266, quality: 0.76 },
+  { width: 390, height: 844, quality: 0.78 },
+  { width: 390, height: 844, quality: 0.58 },
+];
+
+export async function fitImageToAspect(
+  file: File,
+  targetWidth: number,
+  targetHeight: number,
+  quality = 0.8
+): Promise<string> {
+  const rawDataUrl = await readFileAsDataURL(file);
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const srcW = Math.max(1, img.naturalWidth || img.width);
+        const srcH = Math.max(1, img.naturalHeight || img.height);
+        const srcRatio = srcW / srcH;
+        const targetRatio = targetWidth / targetHeight;
+
+        let sx = 0;
+        let sy = 0;
+        let sWidth = srcW;
+        let sHeight = srcH;
+
+        // Center-crop ("cover") to match exact target aspect ratio without stretching
+        if (srcRatio > targetRatio) {
+          sWidth = srcH * targetRatio;
+          sx = (srcW - sWidth) / 2;
+        } else if (srcRatio < targetRatio) {
+          sHeight = srcW / targetRatio;
+          sy = (srcH - sHeight) / 2;
+        }
+
+        const canvas = document.createElement('canvas');
+        canvas.width = targetWidth;
+        canvas.height = targetHeight;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(rawDataUrl);
+          return;
+        }
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.fillStyle = '#121213';
+        ctx.fillRect(0, 0, targetWidth, targetHeight);
+        ctx.drawImage(img, sx, sy, sWidth, sHeight, 0, 0, targetWidth, targetHeight);
+        const compressed = canvas.toDataURL('image/jpeg', quality);
+        resolve(compressed || rawDataUrl);
+      } catch {
+        resolve(rawDataUrl);
+      }
+    };
+    img.onerror = () => resolve(rawDataUrl);
+    img.src = rawDataUrl;
+  });
+}
+
+export async function saveLoginBackgroundFromFile(
+  file: File,
+  onSave: (dataUrl: string) => boolean
+): Promise<boolean> {
+  for (const preset of LOGIN_BG_PRESETS) {
+    const dataUrl = await fitImageToAspect(
+      file,
+      preset.width,
+      preset.height,
+      preset.quality
+    );
+    if (onSave(dataUrl)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function safeSetLocalStorage(key: string, value: string): boolean {
   try {
     if (!value) {

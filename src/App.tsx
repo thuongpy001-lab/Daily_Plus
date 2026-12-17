@@ -15,6 +15,7 @@ import { BudgetTab } from './components/BudgetTab';
 import { SettingsTab } from './components/SettingsTab';
 import { PersonalHubTab } from './components/hub/PersonalHubTab';
 import { LoginScreen } from './components/LoginScreen';
+import { AuthErrorKind } from './components/AuthErrorNotice';
 import { AppSettings, AllocationRecord, BudgetSession, FundRule } from './types';
 import { HubData } from './types/hub';
 import { APP_LOGO_URL, DEFAULT_SETTINGS, STORAGE_KEYS } from './constants';
@@ -41,7 +42,9 @@ import {
 import {
   auth,
   FIREBASE_CONSOLE_UPGRADE_URL,
+  isCurrentDomainAuthorizedSync,
   isQuotaExceededError,
+  refreshAuthorizedDomains,
   signInWithGoogle,
   signOutUser,
 } from './firebase';
@@ -192,21 +195,42 @@ function sortByCreatedDesc<T extends { createdAt?: string }>(list: T[]): T[] {
   return [...list].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
 }
 
-function mapAuthErrorToVietnamese(error: unknown): string | null {
+function mapAuthErrorToVietnamese(
+  error: unknown
+): { message: string; kind: AuthErrorKind } | null {
   const code = (error as { code?: string } | null)?.code || '';
   if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
     return null;
   }
+  if (code === 'auth/unauthorized-domain') {
+    return {
+      message: 'Tên miền hiện tại chưa được cấp phép đăng nhập Google.',
+      kind: 'unauthorized-domain',
+    };
+  }
+  if (code === 'auth/ios-standalone-popup') {
+    return {
+      message:
+        'Không thể hoàn tất đăng nhập Google khi mở từ biểu tượng màn hình chính iPhone. Vui lòng mở trực tiếp đường dẫn bằng Safari để đăng nhập.',
+      kind: 'ios-standalone',
+    };
+  }
   if (code === 'auth/popup-blocked') {
-    return 'Trình duyệt đang chặn cửa sổ đăng nhập. Vui lòng cho phép popup rồi thử lại.';
+    return {
+      message: 'Trình duyệt đang chặn cửa sổ đăng nhập. Vui lòng cho phép popup rồi thử lại.',
+      kind: 'generic',
+    };
   }
   if (code === 'auth/network-request-failed') {
-    return 'Không có kết nối mạng. Vui lòng kiểm tra internet rồi thử lại.';
+    return {
+      message: 'Không có kết nối mạng. Vui lòng kiểm tra internet rồi thử lại.',
+      kind: 'generic',
+    };
   }
-  if (code === 'auth/unauthorized-domain') {
-    return 'Tên miền hiện tại chưa được cấp phép đăng nhập Google.';
-  }
-  return 'Không thể đăng nhập bằng Google. Vui lòng thử lại.';
+  return {
+    message: 'Không thể đăng nhập bằng Google. Vui lòng thử lại.',
+    kind: 'generic',
+  };
 }
 
 export default function App() {
@@ -224,6 +248,8 @@ export default function App() {
   });
   const [isSigningIn, setIsSigningIn] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [authErrorKind, setAuthErrorKind] = useState<AuthErrorKind | null>(null);
+  const [isRecheckingDomain, setIsRecheckingDomain] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
   const [quotaExceeded, setQuotaExceeded] = useState(false);
   const [quotaBannerDismissed, setQuotaBannerDismissed] = useState(false);
@@ -295,6 +321,7 @@ export default function App() {
         setIsGuest(false);
         safeSetLocalStorage(STORAGE_KEYS.GUEST_MODE, '');
         setAuthError(null);
+        setAuthErrorKind(null);
       }
     });
     return () => unsub();
@@ -315,6 +342,7 @@ export default function App() {
 
     if (!emailVerified) {
       setAuthError('Tài khoản Google chưa xác minh email nên dữ liệu tạm thời chỉ lưu trên máy.');
+      setAuthErrorKind('generic');
       setIsSyncing(false);
       return;
     }
@@ -871,13 +899,33 @@ export default function App() {
   const handleGoogleSignIn = async () => {
     setIsSigningIn(true);
     setAuthError(null);
+    setAuthErrorKind(null);
     try {
       await signInWithGoogle();
     } catch (error) {
-      const msg = mapAuthErrorToVietnamese(error);
-      if (msg) setAuthError(msg);
+      const mapped = mapAuthErrorToVietnamese(error);
+      if (mapped) {
+        setAuthError(mapped.message);
+        setAuthErrorKind(mapped.kind);
+      }
     } finally {
       setIsSigningIn(false);
+    }
+  };
+
+  const handleRecheckDomain = async () => {
+    setIsRecheckingDomain(true);
+    try {
+      await refreshAuthorizedDomains(true);
+      if (isCurrentDomainAuthorizedSync()) {
+        setAuthError(null);
+        setAuthErrorKind(null);
+      } else {
+        setAuthError('Tên miền vẫn chưa được tìm thấy trong danh sách cấp phép. Vui lòng đợi vài giây rồi thử lại.');
+        setAuthErrorKind('unauthorized-domain');
+      }
+    } finally {
+      setIsRecheckingDomain(false);
     }
   };
 
@@ -885,6 +933,7 @@ export default function App() {
     safeSetLocalStorage(STORAGE_KEYS.GUEST_MODE, '1');
     setIsGuest(true);
     setAuthError(null);
+    setAuthErrorKind(null);
   };
 
   const handleChangeLoginBg = (nextUrl: string): boolean => {
@@ -971,6 +1020,9 @@ export default function App() {
         onEnterGuest={handleEnterGuest}
         isSigningIn={isSigningIn}
         errorMessage={authError}
+        errorKind={authErrorKind}
+        isRecheckingDomain={isRecheckingDomain}
+        onRecheckDomain={handleRecheckDomain}
       />
     );
   }
@@ -1126,6 +1178,9 @@ export default function App() {
                 isSyncing={isSyncing}
                 isSigningIn={isSigningIn}
                 authError={authError}
+                authErrorKind={authErrorKind}
+                isRecheckingDomain={isRecheckingDomain}
+                onRecheckDomain={handleRecheckDomain}
                 userEmail={authUser?.email || ''}
                 userPhotoUrl={authUser?.photoURL || ''}
                 customAvatarUrl={customAvatarUrl}
