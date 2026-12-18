@@ -10,6 +10,7 @@ import {
   Lock,
   Unlock,
   Trash2,
+  Check,
   CheckSquare,
   Square,
   ChevronLeft,
@@ -158,10 +159,16 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
         setAddingText('');
       });
       const el = addingInputRef.current;
-      if (el && document.activeElement !== el) {
-        el.focus();
+      if (el) {
+        if (document.activeElement !== el) {
+          el.focus({ preventScroll: true });
+        }
+        const rect = el.getBoundingClientRect();
+        const viewBottom = window.visualViewport?.height ?? window.innerHeight;
+        if (rect.bottom > viewBottom - 16 || rect.top < 16) {
+          el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        }
       }
-      el?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
       skipAddBlurRef.current = false;
     } else {
       addingNoteIdRef.current = null;
@@ -227,55 +234,62 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
   };
 
   const startAddingRow = (noteId: string) => {
-    if (addingNoteIdRef.current && addingNoteIdRef.current !== noteId) {
-      commitAddingRow(addingNoteIdRef.current, false);
-    }
-    if (editingRowRef.current) {
-      commitEditingRow(editingRowRef.current.noteId, editingRowRef.current.itemId);
-    }
+    if (addingNoteIdRef.current === noteId) return;
     const targetNote = notesRef.current.find((n) => n.id === noteId);
     if (!targetNote || targetNote.checklist.length >= MAX_CHECKLIST_ITEMS) return;
 
-    skipAddBlurRef.current = false;
-    addingNoteIdRef.current = noteId;
-    addingTextRef.current = '';
+    skipAddBlurRef.current = true;
+    skipEditBlurRef.current = true;
     flushSync(() => {
+      if (addingNoteIdRef.current) {
+        commitAddingRow(addingNoteIdRef.current, false);
+      }
+      if (editingRowRef.current) {
+        commitEditingRow(editingRowRef.current.noteId, editingRowRef.current.itemId);
+      }
+      addingNoteIdRef.current = noteId;
+      addingTextRef.current = '';
       setAddingNoteId(noteId);
       setAddingText('');
     });
     const el = addingInputRef.current;
-    el?.focus();
-    el?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
+    el?.focus({ preventScroll: true });
+    skipAddBlurRef.current = false;
+    skipEditBlurRef.current = false;
   };
 
   const startEditingRow = (noteId: string, itemId: string, currentText: string) => {
-    if (addingNoteIdRef.current) {
-      commitAddingRow(addingNoteIdRef.current, false);
-    }
     if (
-      editingRowRef.current &&
-      (editingRowRef.current.noteId !== noteId || editingRowRef.current.itemId !== itemId)
+      editingRowRef.current?.noteId === noteId &&
+      editingRowRef.current?.itemId === itemId
     ) {
-      commitEditingRow(editingRowRef.current.noteId, editingRowRef.current.itemId);
+      return;
     }
-    const latestText =
-      notesRef.current.find((n) => n.id === noteId)?.checklist.find((c) => c.id === itemId)
-        ?.text ?? currentText;
-
-    skipEditBlurRef.current = false;
-    editingRowRef.current = { noteId, itemId };
-    editingRowTextRef.current = latestText;
+    skipAddBlurRef.current = true;
+    skipEditBlurRef.current = true;
     flushSync(() => {
+      if (addingNoteIdRef.current) {
+        commitAddingRow(addingNoteIdRef.current, false);
+      }
+      if (editingRowRef.current) {
+        commitEditingRow(editingRowRef.current.noteId, editingRowRef.current.itemId);
+      }
+      const latestText =
+        notesRef.current.find((n) => n.id === noteId)?.checklist.find((c) => c.id === itemId)
+          ?.text ?? currentText;
+      editingRowRef.current = { noteId, itemId };
+      editingRowTextRef.current = latestText;
       setEditingRow({ noteId, itemId });
       setEditingRowText(latestText);
     });
     const el = editingInputRef.current;
     if (el) {
-      el.focus();
+      el.focus({ preventScroll: true });
       const len = el.value.length;
       el.setSelectionRange(len, len);
-      el.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
     }
+    skipAddBlurRef.current = false;
+    skipEditBlurRef.current = false;
   };
 
   const flushInlineDraftsRef = useRef(flushInlineChecklistDrafts);
@@ -469,6 +483,33 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
     );
   };
 
+  const deleteChecklistRowOnCard = (noteId: string, itemId: string) => {
+    if (
+      editingRowRef.current &&
+      editingRowRef.current.noteId === noteId &&
+      editingRowRef.current.itemId === itemId
+    ) {
+      skipEditBlurRef.current = true;
+      editingRowRef.current = null;
+      editingRowTextRef.current = '';
+      setEditingRow(null);
+      setEditingRowText('');
+    }
+    applyNotesUpdate((curr) => {
+      const targetNote = curr.find((n) => n.id === noteId);
+      if (!targetNote || !targetNote.checklist.some((c) => c.id === itemId)) return null;
+      return curr.map((n) =>
+        n.id === noteId
+          ? {
+              ...n,
+              checklist: n.checklist.filter((c) => c.id !== itemId),
+              updatedAt: new Date().toISOString(),
+            }
+          : n
+      );
+    });
+  };
+
   const softDeleteNote = (id: string) => {
     applyNotesUpdate((curr) => curr.map((n) => (n.id === id ? { ...n, deletedAt: Date.now() } : n)));
   };
@@ -556,7 +597,7 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
       ? Math.max(0, note.checklist.length - baseChecklist.length - extraRecentChecklist.length)
       : 0;
     const isAddingHere = addingNoteId === note.id;
-    const isInlineActive = isAddingHere || editingRow?.noteId === note.id;
+    const isInteractiveChecklistCard = note.type === 'checklist' && !isLockedHidden;
     const doneCount = note.checklist.filter((c) => c.done).length;
     const widthClass = isSlide
       ? totalCount === 1
@@ -567,21 +608,28 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
     const renderChecklistRow = (item: NoteItem['checklist'][number]) => {
       const isEditingThis = editingRow?.noteId === note.id && editingRow.itemId === item.id;
       return (
-        <div key={item.id} className="w-full flex items-start gap-2 text-left text-xs py-0.5">
+        <div key={item.id} className="w-full flex items-start gap-1 text-left">
           <button
             type="button"
+            role="checkbox"
+            aria-checked={item.done}
             onClick={() => toggleChecklistRowOnCard(note.id, item.id)}
             aria-label={item.done ? 'Bỏ đánh dấu hoàn thành' : 'Đánh dấu hoàn thành'}
-            className="shrink-0 mt-0.5 cursor-pointer"
+            className="shrink-0 w-9 h-9 -ml-2 -mr-1.5 -my-[5px] flex items-center justify-center cursor-pointer [-webkit-tap-highlight-color:transparent]"
           >
-            {item.done ? (
-              <CheckSquare className="w-4 h-4 text-[#E85627]" />
-            ) : (
-              <Square className="w-4 h-4 text-slate-400" />
-            )}
+            <span
+              className={`w-5 h-5 rounded-[6px] border-2 flex items-center justify-center transition-colors ${
+                item.done
+                  ? 'bg-[#E85627] border-[#E85627] text-white shadow-2xs'
+                  : 'bg-white border-slate-400 hover:border-[#E85627]'
+              }`}
+            >
+              {item.done && <Check className="w-3.5 h-3.5 stroke-[3]" />}
+            </span>
           </button>
           {isEditingThis ? (
             <input
+              key={`edit-${item.id}`}
               ref={editingInputRef}
               type="text"
               enterKeyHint="done"
@@ -615,19 +663,38 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
                 commitEditingRow(note.id, item.id);
               }}
               placeholder="Nhập nội dung..."
-              className="flex-1 min-w-0 h-7 px-2 -my-1 text-xs text-slate-800 bg-white/95 border border-[#E85627] rounded-lg focus:outline-none select-text placeholder:text-slate-400"
+              className="flex-1 min-w-0 h-[26px] text-[13px] leading-5 py-0.5 px-1.5 rounded-md border border-[#E85627]/70 bg-white text-slate-800 focus:outline-none select-text appearance-none placeholder:text-slate-400"
             />
           ) : (
             <button
               type="button"
+              onMouseDown={(e) => {
+                if (editingRowRef.current || addingNoteIdRef.current) e.preventDefault();
+              }}
               onClick={() => startEditingRow(note.id, item.id, item.text)}
-              className={`flex-1 min-w-0 text-left break-words leading-snug cursor-text rounded hover:bg-slate-900/5 px-1 -mx-1 transition-colors ${
+              className={`flex-1 min-w-0 min-h-[26px] text-left break-words text-[13px] leading-5 py-0.5 px-1.5 rounded-md border border-transparent cursor-text sm:hover:bg-slate-900/5 [-webkit-tap-highlight-color:transparent] ${
                 item.done ? 'line-through text-slate-400' : 'text-slate-700'
               }`}
             >
               {item.text}
             </button>
           )}
+          <button
+            type="button"
+            onMouseDown={(e) => {
+              if (editingRowRef.current || addingNoteIdRef.current) e.preventDefault();
+            }}
+            onClick={() => deleteChecklistRowOnCard(note.id, item.id)}
+            aria-label="Xóa dòng"
+            title="Xóa dòng"
+            className={`shrink-0 w-7 h-7 -mr-1.5 -my-px rounded-lg flex items-center justify-center cursor-pointer transition-colors [-webkit-tap-highlight-color:transparent] ${
+              isEditingThis
+                ? 'text-slate-400 hover:text-rose-600 hover:bg-rose-50'
+                : 'text-slate-400/75 hover:text-rose-500 hover:bg-rose-50 active:text-rose-600 active:bg-rose-50'
+            }`}
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       );
     };
@@ -645,8 +712,10 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
             openEditNote(note);
           }
         }}
-        className={`${widthClass} rounded-2xl border p-3.5 flex flex-col justify-between gap-2.5 shadow-xs hover:border-[#FAD4C5] transition-all cursor-pointer text-left ${
-          isSlide ? `min-h-[148px] select-none ${isInlineActive ? '' : 'active:scale-[0.99]'}` : ''
+        className={`${widthClass} rounded-2xl border p-3.5 flex flex-col justify-between gap-2.5 shadow-xs hover:border-[#FAD4C5] transition-colors cursor-pointer text-left [-webkit-tap-highlight-color:transparent] ${
+          isSlide
+            ? `min-h-[148px] select-none ${isInteractiveChecklistCard ? '' : 'active:scale-[0.99]'}`
+            : ''
         } ${COLOR_STYLES[note.color]}`}
       >
         <div className="min-w-0">
@@ -690,7 +759,7 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
             </div>
           ) : note.type === 'checklist' ? (
             <div
-              className="mt-2 space-y-1.5"
+              className="mt-2.5 space-y-2.5"
               onClick={(e) => e.stopPropagation()}
               onKeyDown={(e) => e.stopPropagation()}
             >
@@ -706,7 +775,7 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
                         setExpandedListType('checklist');
                         window.scrollTo({ top: 0, behavior: 'smooth' });
                       }}
-                      className="text-[11px] font-semibold text-slate-400 hover:text-[#E85627] pl-6 cursor-pointer transition-colors"
+                      className="block w-fit text-left text-xs font-semibold text-slate-500 hover:text-[#E85627] pl-8 pt-0.5 pb-0.5 cursor-pointer transition-colors [-webkit-tap-highlight-color:transparent]"
                     >
                       +{remainingChecklist} mục khác
                     </button>
@@ -714,63 +783,82 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
                   {extraRecentChecklist.map(renderChecklistRow)}
                 </>
               )}
-              {isAddingHere ? (
-                <div className="w-full flex items-center gap-2 pt-0.5">
-                  <Square className="w-4 h-4 text-slate-300 shrink-0" />
-                  <input
-                    ref={addingInputRef}
-                    type="text"
-                    enterKeyHint="next"
-                    maxLength={MAX_CHECKLIST_TEXT}
-                    value={addingText}
-                    onChange={(e) => {
-                      addingTextRef.current = e.target.value;
-                      setAddingText(e.target.value);
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Escape') {
-                        e.preventDefault();
-                        cancelAddingRow();
-                        return;
-                      }
-                      if (
-                        (e.key === 'Enter' || e.keyCode === 13) &&
-                        !e.nativeEvent.isComposing &&
-                        e.keyCode !== 229
-                      ) {
-                        e.preventDefault();
-                        if (addingTextRef.current.trim()) {
-                          commitAddingRow(note.id, true);
-                        } else {
-                          skipAddBlurRef.current = true;
-                          commitAddingRow(note.id, false);
+              <div className={remainingChecklist > 0 && extraRecentChecklist.length === 0 ? 'pt-2' : 'pt-1'}>
+                {isAddingHere ? (
+                  <div className="w-full flex items-start gap-1">
+                    <span className="shrink-0 w-9 h-9 -ml-2 -mr-1.5 -my-[5px] flex items-center justify-center">
+                      <span className="w-5 h-5 rounded-[6px] border-2 border-dashed border-slate-300 bg-white/70" />
+                    </span>
+                    <input
+                      key={`add-${note.id}`}
+                      ref={addingInputRef}
+                      type="text"
+                      enterKeyHint="next"
+                      maxLength={MAX_CHECKLIST_TEXT}
+                      value={addingText}
+                      onChange={(e) => {
+                        addingTextRef.current = e.target.value;
+                        setAddingText(e.target.value);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape') {
+                          e.preventDefault();
+                          cancelAddingRow();
+                          return;
                         }
-                      }
+                        if (
+                          (e.key === 'Enter' || e.keyCode === 13) &&
+                          !e.nativeEvent.isComposing &&
+                          e.keyCode !== 229
+                        ) {
+                          e.preventDefault();
+                          if (addingTextRef.current.trim()) {
+                            commitAddingRow(note.id, true);
+                          } else {
+                            skipAddBlurRef.current = true;
+                            commitAddingRow(note.id, false);
+                          }
+                        }
+                      }}
+                      onBlur={() => {
+                        if (skipAddBlurRef.current) {
+                          skipAddBlurRef.current = false;
+                          return;
+                        }
+                        commitAddingRow(note.id, false);
+                      }}
+                      placeholder="Nhập mục mới..."
+                      className="flex-1 min-w-0 h-[26px] text-[13px] leading-5 py-0.5 px-1.5 rounded-md border border-[#E85627]/70 bg-white text-slate-800 focus:outline-none select-text appearance-none placeholder:text-slate-400"
+                    />
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={cancelAddingRow}
+                      aria-label="Hủy thêm dòng"
+                      title="Hủy"
+                      className="shrink-0 w-7 h-7 -mr-1.5 -my-px rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-900/5 cursor-pointer transition-colors [-webkit-tap-highlight-color:transparent]"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ) : note.checklist.length < MAX_CHECKLIST_ITEMS ? (
+                  <button
+                    type="button"
+                    onMouseDown={(e) => {
+                      if (editingRowRef.current || addingNoteIdRef.current) e.preventDefault();
                     }}
-                    onBlur={() => {
-                      if (skipAddBlurRef.current) {
-                        skipAddBlurRef.current = false;
-                        return;
-                      }
-                      commitAddingRow(note.id, false);
-                    }}
-                    placeholder="Nhập mục mới..."
-                    className="flex-1 min-w-0 h-7 px-2 text-xs text-slate-800 bg-white/95 border border-[#E85627] rounded-lg focus:outline-none select-text placeholder:text-slate-400"
-                  />
-                </div>
-              ) : note.checklist.length < MAX_CHECKLIST_ITEMS ? (
-                <button
-                  type="button"
-                  onClick={() => startAddingRow(note.id)}
-                  className="mt-1 h-7 px-1.5 -ml-1.5 text-xs font-bold text-[#E85627] hover:bg-[#FFF3EE] rounded-lg inline-flex items-center gap-1 cursor-pointer transition-colors"
-                >
-                  <Plus className="w-3.5 h-3.5" /> Thêm dòng
-                </button>
-              ) : (
-                <div className="text-[11px] font-medium text-slate-400 pt-0.5">
-                  Tối đa {MAX_CHECKLIST_ITEMS} mục
-                </div>
-              )}
+                    onClick={() => startAddingRow(note.id)}
+                    className="h-8 px-2 -ml-2 text-xs font-bold text-[#E85627] hover:bg-[#FFF3EE] rounded-lg inline-flex items-center gap-1.5 cursor-pointer transition-colors [-webkit-tap-highlight-color:transparent]"
+                  >
+                    <Plus className="w-4 h-4 stroke-[2.5]" />
+                    <span>Thêm dòng</span>
+                  </button>
+                ) : (
+                  <div className="text-[11px] font-medium text-slate-400">
+                    Tối đa {MAX_CHECKLIST_ITEMS} mục
+                  </div>
+                )}
+              </div>
             </div>
           ) : note.content.trim() ? (
             <p
@@ -861,38 +949,35 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
               {/* Block 1: Ghi chú */}
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between gap-2 px-0.5">
-                  <h3 className="text-sm sm:text-base font-bold text-slate-900 tracking-tight flex items-center gap-1.5 min-w-0">
-                    <StickyNote className="w-4 h-4 text-[#E85627] shrink-0" />
-                    <span className="truncate">Ghi chú</span>
-                    <span className="text-xs font-semibold text-slate-500 font-mono-num shrink-0">
-                      ({textNotes.length})
-                    </span>
-                  </h3>
-
-                  <div className="flex items-center gap-1 shrink-0">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <h3 className="text-sm sm:text-base font-bold text-slate-900 tracking-tight flex items-center gap-1.5 min-w-0">
+                      <StickyNote className="w-4 h-4 text-[#E85627] shrink-0" />
+                      <span className="truncate">Ghi chú</span>
+                    </h3>
                     <button
                       type="button"
                       onClick={() => openCreateNote('note')}
                       aria-label="Thêm ghi chú"
                       title="Thêm ghi chú"
-                      className="w-8 h-8 rounded-lg bg-[#FFF3EE] hover:bg-[#FFE6DB] text-[#E85627] border border-[#FAD4C5] flex items-center justify-center transition-colors cursor-pointer"
+                      className="relative w-6 h-6 rounded-full bg-gradient-to-r from-[#E85627] to-[#F79A2E] hover:from-[#D1481C] hover:to-[#E5881D] text-white flex items-center justify-center shadow-2xs transition-colors cursor-pointer shrink-0 after:content-[''] after:absolute after:-inset-2 [-webkit-tap-highlight-color:transparent]"
                     >
-                      <Plus className="w-4 h-4" />
+                      <Plus className="w-3.5 h-3.5 stroke-[2.75]" />
                     </button>
-                    {textNotes.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setExpandedListType('note');
-                          window.scrollTo({ top: 0, behavior: 'smooth' });
-                        }}
-                        className="text-xs sm:text-sm font-bold text-[#E85627] hover:text-[#C94218] inline-flex items-center gap-0.5 py-1 pl-1.5 pr-0.5 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
-                      >
-                        <span>Xem thêm</span>
-                        <ChevronRight className="w-4 h-4 shrink-0" />
-                      </button>
-                    )}
                   </div>
+
+                  {textNotes.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setExpandedListType('note');
+                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                      }}
+                      className="text-xs sm:text-sm font-semibold text-slate-500 hover:text-[#E85627] inline-flex items-center gap-0.5 py-1 pl-2 pr-0.5 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 [-webkit-tap-highlight-color:transparent]"
+                    >
+                      <span>Xem thêm</span>
+                      <ChevronRight className="w-4 h-4 shrink-0" />
+                    </button>
+                  )}
                 </div>
 
                 {textNotes.length === 0 ? (
@@ -917,38 +1002,35 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
               {/* Block 2: Checklist */}
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between gap-2 px-0.5">
-                  <h3 className="text-sm sm:text-base font-bold text-slate-900 tracking-tight flex items-center gap-1.5 min-w-0">
-                    <CheckSquare className="w-4 h-4 text-[#E85627] shrink-0" />
-                    <span className="truncate">Checklist</span>
-                    <span className="text-xs font-semibold text-slate-500 font-mono-num shrink-0">
-                      ({checklistNotes.length})
-                    </span>
-                  </h3>
-
-                  <div className="flex items-center gap-1 shrink-0">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <h3 className="text-sm sm:text-base font-bold text-slate-900 tracking-tight flex items-center gap-1.5 min-w-0">
+                      <CheckSquare className="w-4 h-4 text-[#E85627] shrink-0" />
+                      <span className="truncate">Checklist</span>
+                    </h3>
                     <button
                       type="button"
                       onClick={() => openCreateNote('checklist')}
                       aria-label="Thêm checklist"
                       title="Thêm checklist"
-                      className="w-8 h-8 rounded-lg bg-[#FFF3EE] hover:bg-[#FFE6DB] text-[#E85627] border border-[#FAD4C5] flex items-center justify-center transition-colors cursor-pointer"
+                      className="relative w-6 h-6 rounded-full bg-gradient-to-r from-[#E85627] to-[#F79A2E] hover:from-[#D1481C] hover:to-[#E5881D] text-white flex items-center justify-center shadow-2xs transition-colors cursor-pointer shrink-0 after:content-[''] after:absolute after:-inset-2 [-webkit-tap-highlight-color:transparent]"
                     >
-                      <Plus className="w-4 h-4" />
+                      <Plus className="w-3.5 h-3.5 stroke-[2.75]" />
                     </button>
-                    {checklistNotes.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setExpandedListType('checklist');
-                          window.scrollTo({ top: 0, behavior: 'smooth' });
-                        }}
-                        className="text-xs sm:text-sm font-bold text-[#E85627] hover:text-[#C94218] inline-flex items-center gap-0.5 py-1 pl-1.5 pr-0.5 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
-                      >
-                        <span>Xem thêm</span>
-                        <ChevronRight className="w-4 h-4 shrink-0" />
-                      </button>
-                    )}
                   </div>
+
+                  {checklistNotes.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setExpandedListType('checklist');
+                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                      }}
+                      className="text-xs sm:text-sm font-semibold text-slate-500 hover:text-[#E85627] inline-flex items-center gap-0.5 py-1 pl-2 pr-0.5 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 [-webkit-tap-highlight-color:transparent]"
+                    >
+                      <span>Xem thêm</span>
+                      <ChevronRight className="w-4 h-4 shrink-0" />
+                    </button>
+                  )}
                 </div>
 
                 {checklistNotes.length === 0 ? (
@@ -987,9 +1069,6 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
                   </button>
                   <h2 className="text-base sm:text-xl font-bold text-slate-900 tracking-tight truncate">
                     {expandedListType === 'note' ? 'Ghi chú' : 'Checklist'}
-                    <span className="ml-1.5 text-xs font-semibold text-slate-500 font-mono-num">
-                      ({expandedItems.length})
-                    </span>
                   </h2>
                 </div>
 
