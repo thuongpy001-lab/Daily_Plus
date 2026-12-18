@@ -12,6 +12,8 @@ import {
   Globe,
   RotateCw,
   Check,
+  Loader2,
+  Smartphone,
 } from 'lucide-react';
 import { ReminderItem } from '../../types/hub';
 import {
@@ -33,6 +35,15 @@ import {
   to12Hour,
   to24HourString,
 } from '../../utils/reminders';
+import {
+  PushStatusSnapshot,
+  disableBackgroundPush,
+  enableBackgroundPush,
+  getPushStatusSnapshot,
+  refreshPushStatus,
+  sendTestBackgroundPush,
+  subscribePushStatus,
+} from '../../utils/pushClient';
 
 interface RemindersModuleProps {
   reminders: ReminderItem[];
@@ -86,6 +97,10 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
       ? Notification.permission
       : 'unsupported'
   );
+  const [pushSnapshot, setPushSnapshot] = useState<PushStatusSnapshot>(() =>
+    getPushStatusSnapshot()
+  );
+  const [pushBusy, setPushBusy] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [nowTick, setNowTick] = useState(() => Date.now());
@@ -94,6 +109,26 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
   useEffect(() => {
     const id = window.setInterval(() => setNowTick(Date.now()), 1000);
     return () => window.clearInterval(id);
+  }, []);
+
+  useEffect(() => {
+    const unsub = subscribePushStatus(setPushSnapshot);
+    void refreshPushStatus();
+
+    const onWake = () => {
+      if (document.visibilityState === 'visible') {
+        if (typeof window !== 'undefined' && 'Notification' in window) {
+          setPermStatus(Notification.permission);
+        }
+        void refreshPushStatus();
+      }
+    };
+    document.addEventListener('visibilitychange', onWake);
+
+    return () => {
+      unsub();
+      document.removeEventListener('visibilitychange', onWake);
+    };
   }, []);
 
   useEffect(() => {
@@ -198,19 +233,57 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
     });
   };
 
-  const handleRequestPermission = async () => {
+  const handleEnablePush = async () => {
+    if (pushBusy) return;
+    if (pushSnapshot.configured) {
+      setPushBusy(true);
+      try {
+        const res = await enableBackgroundPush(reminders);
+        if (typeof window !== 'undefined' && 'Notification' in window) {
+          setPermStatus(Notification.permission);
+        }
+        showTempFeedback(res.message);
+      } finally {
+        setPushBusy(false);
+      }
+      return;
+    }
+
     const res = await requestDeviceNotificationPermission();
     setPermStatus(res);
     if (res === 'granted') {
       showTempFeedback('Đã bật quyền thông báo trên thiết bị.');
     } else if (res === 'denied') {
-      showTempFeedback('Quyền thông báo đang bị chặn. Hãy bật lại trong Cài đặt trình duyệt.');
+      showTempFeedback('Quyền thông báo đang bị chặn. Hãy bật lại trong Cài đặt.');
     } else if (res === 'unsupported') {
       showTempFeedback('Hãy thêm ứng dụng ra Màn hình chính để bật thông báo trên thiết bị này.');
     }
   };
 
+  const handleDisablePush = async () => {
+    if (pushBusy) return;
+    setPushBusy(true);
+    try {
+      const res = await disableBackgroundPush();
+      showTempFeedback(res.message);
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
   const handleTestPush = async () => {
+    if (pushBusy) return;
+    if (pushSnapshot.status === 'active') {
+      setPushBusy(true);
+      try {
+        const res = await sendTestBackgroundPush();
+        showTempFeedback(res.message);
+      } finally {
+        setPushBusy(false);
+      }
+      return;
+    }
+
     let perm = permStatus;
     if (perm !== 'granted') {
       perm = await requestDeviceNotificationPermission();
@@ -273,7 +346,7 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
 
     setFormError(null);
 
-    if (permStatus === 'default') {
+    if (!pushSnapshot.configured && permStatus === 'default') {
       const res = await requestDeviceNotificationPermission();
       setPermStatus(res);
     }
@@ -319,7 +392,11 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
         createdAt: new Date().toISOString(),
       };
       onUpdateReminders([item, ...reminders]);
-      showTempFeedback('Đã tạo nhắc nhở mới.');
+      showTempFeedback(
+        pushSnapshot.status === 'ready'
+          ? 'Đã tạo nhắc nhở. Bấm "Bật đẩy nền" ở trên để nhận báo khi tắt màn hình.'
+          : 'Đã tạo nhắc nhở mới.'
+      );
     }
 
     resetForm();
@@ -379,47 +456,113 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
       </div>
 
       {/* Honest Notification Status Banner */}
-      <div className="bg-white rounded-xl border border-slate-200 p-3 flex flex-wrap items-center justify-between gap-2 shadow-2xs">
+      <div className="bg-white rounded-xl border border-slate-200 p-3 flex flex-wrap items-center justify-between gap-2.5 shadow-2xs">
         <div className="flex items-start gap-2 min-w-0 flex-1">
-          {permStatus === 'granted' ? (
+          {pushSnapshot.status === 'active' ? (
             <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+          ) : pushSnapshot.status === 'ios_browser' ? (
+            <Smartphone className="w-4 h-4 text-[#E85627] shrink-0 mt-0.5" />
+          ) : pushSnapshot.status === 'loading' ? (
+            <Loader2 className="w-4 h-4 text-slate-400 animate-spin shrink-0 mt-0.5" />
+          ) : pushSnapshot.status === 'unconfigured' && permStatus === 'granted' ? (
+            <CheckCircle2 className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
           ) : (
             <BellOff className="w-4 h-4 text-[#E85627] shrink-0 mt-0.5" />
           )}
           <div className="min-w-0">
             <div className="text-xs font-bold text-slate-800">
-              {permStatus === 'granted'
-                ? 'Đã bật quyền thông báo'
-                : permStatus === 'denied'
-                ? 'Thông báo đang bị chặn trên trình duyệt'
+              {pushSnapshot.status === 'active'
+                ? 'Thông báo đẩy nền đang bật'
+                : pushSnapshot.status === 'ready'
+                ? 'Bật thông báo đẩy khi tắt màn hình'
+                : pushSnapshot.status === 'ios_browser'
+                ? 'Mở từ Màn hình chính để bật đẩy nền'
+                : pushSnapshot.status === 'denied' || permStatus === 'denied'
+                ? 'Thông báo đang bị chặn'
+                : pushSnapshot.status === 'loading'
+                ? 'Đang kiểm tra kết nối thông báo...'
+                : permStatus === 'granted'
+                ? 'Đã bật thông báo (chế độ trong ứng dụng)'
                 : 'Chưa bật quyền thông báo'}
             </div>
             <div className="text-[11px] text-slate-500 leading-snug">
-              {permStatus === 'granted'
-                ? 'Tự báo đúng 1 lần khi mở ứng dụng. Khi tắt màn hình, hãy bấm biểu tượng Lịch trên mỗi nhắc nhở để thêm vào Lịch máy.'
-                : 'Cấp quyền thông báo, hoặc bấm biểu tượng Lịch trên mỗi nhắc nhở để đổ chuông ngay cả khi tắt màn hình.'}
+              {pushSnapshot.status === 'active'
+                ? 'Tự đồng bộ lịch và đẩy đúng 1 lần mỗi mốc ra màn hình khóa kể cả khi tắt ứng dụng.'
+                : pushSnapshot.status === 'ready'
+                ? 'Cấp quyền 1 lần để máy chủ tự đẩy thông báo khi tắt màn hình.'
+                : pushSnapshot.status === 'ios_browser'
+                ? 'Trên iPhone/iPad, hãy mở ứng dụng từ biểu tượng đã thêm ra Màn hình chính.'
+                : pushSnapshot.status === 'denied' || permStatus === 'denied'
+                ? 'Hãy vào Cài đặt thiết bị hoặc trình duyệt để cho phép thông báo cho ứng dụng này.'
+                : pushSnapshot.status === 'loading'
+                ? 'Vui lòng chờ giây lát.'
+                : 'Hiện chỉ báo khi đang mở ứng dụng. Hoàn tất cấu hình máy chủ đẩy trên Vercel để báo khi tắt màn hình, hoặc bấm biểu tượng Lịch trên từng nhắc nhở.'}
             </div>
           </div>
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          {permStatus !== 'granted' && (
+          {pushSnapshot.status === 'active' && (
+            <>
+              <button
+                type="button"
+                disabled={pushBusy}
+                onClick={handleTestPush}
+                className="px-2.5 py-1.5 bg-[#FFF3EE] hover:bg-[#FFE6DC] text-[#C94218] rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer disabled:opacity-60"
+              >
+                {pushBusy ? (
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                ) : (
+                  <Send className="w-3 h-3" />
+                )}
+                <span>Thử đẩy nền</span>
+              </button>
+              <button
+                type="button"
+                disabled={pushBusy}
+                onClick={handleDisablePush}
+                className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-60"
+              >
+                Tắt
+              </button>
+            </>
+          )}
+
+          {pushSnapshot.status === 'ready' && (
             <button
               type="button"
-              onClick={handleRequestPermission}
-              className="px-2.5 py-1.5 bg-[#E85627] text-white rounded-lg text-xs font-bold cursor-pointer"
+              disabled={pushBusy}
+              onClick={handleEnablePush}
+              className="px-3 py-1.5 bg-[#E85627] hover:bg-[#D1481C] text-white rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer disabled:opacity-60"
             >
-              Bật ngay
+              {pushBusy && <Loader2 className="w-3 h-3 animate-spin" />}
+              <span>Bật đẩy nền</span>
             </button>
           )}
-          <button
-            type="button"
-            onClick={handleTestPush}
-            className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold flex items-center gap-1 cursor-pointer"
-          >
-            <Send className="w-3 h-3 text-[#E85627]" />
-            <span>Thử báo</span>
-          </button>
+
+          {pushSnapshot.status === 'unconfigured' && (
+            <>
+              {permStatus !== 'granted' && (
+                <button
+                  type="button"
+                  disabled={pushBusy}
+                  onClick={handleEnablePush}
+                  className="px-2.5 py-1.5 bg-[#E85627] text-white rounded-lg text-xs font-bold cursor-pointer disabled:opacity-60"
+                >
+                  Bật ngay
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={pushBusy}
+                onClick={handleTestPush}
+                className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-60"
+              >
+                <Send className="w-3 h-3 text-[#E85627]" />
+                <span>Thử báo</span>
+              </button>
+            </>
+          )}
         </div>
       </div>
 

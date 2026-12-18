@@ -34,8 +34,16 @@ import { safeGetLocalStorage, safeSetLocalStorage } from './utils/imageUtils';
 import {
   collectDueReminderNotifications,
   getNextPushInfo,
+  markReminderSlotFired,
   sendLockScreenNotification,
+  syncFiredTagsFromSwCache,
 } from './utils/reminders';
+import {
+  isBackgroundPushActive,
+  refreshPushStatus,
+  subscribePushStatus,
+  syncRemindersToPushServer,
+} from './utils/pushClient';
 import {
   auth,
   FIREBASE_CONSOLE_UPGRADE_URL,
@@ -775,21 +783,102 @@ export default function App() {
     });
   }, []);
 
+  // Background Web Push status + SW fired-tag sync + automatic schedule upload
+  useEffect(() => {
+    if (!authUser && !isGuest) return;
+
+    void refreshPushStatus().then((snap) => {
+      if (snap.status === 'active') {
+        void syncRemindersToPushServer(remindersRef.current);
+      }
+    });
+
+    const handlePushMessage = (data: unknown) => {
+      if (
+        data &&
+        typeof data === 'object' &&
+        (data as { type?: unknown }).type === 'PUSH_FIRED' &&
+        typeof (data as { tag?: unknown }).tag === 'string'
+      ) {
+        markReminderSlotFired((data as { tag: string }).tag);
+      }
+    };
+
+    const onSwMessage = (event: MessageEvent) => handlePushMessage(event.data);
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', onSwMessage);
+    }
+
+    let channel: BroadcastChannel | null = null;
+    if (typeof BroadcastChannel !== 'undefined') {
+      try {
+        channel = new BroadcastChannel('qltc_push_events');
+        channel.onmessage = (event) => handlePushMessage(event.data);
+      } catch {
+        channel = null;
+      }
+    }
+
+    const onOnline = () => {
+      void refreshPushStatus().then((snap) => {
+        if (snap.status === 'active') {
+          void syncRemindersToPushServer(remindersRef.current);
+        }
+      });
+    };
+    window.addEventListener('online', onOnline);
+
+    return () => {
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.removeEventListener('message', onSwMessage);
+      }
+      if (channel) {
+        channel.close();
+      }
+      window.removeEventListener('online', onOnline);
+    };
+  }, [authUser, isGuest]);
+
+  useEffect(() => {
+    if (!authUser && !isGuest) return;
+    const timer = window.setTimeout(() => {
+      if (isBackgroundPushActive()) {
+        void syncRemindersToPushServer(hubData.reminders);
+      }
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [authUser, hubData.reminders, isGuest]);
+
   // Global reminder scheduler: fires each pre/due/repeat slot once and re-arms exact timer
   useEffect(() => {
     if (!authUser && !isGuest) return;
 
     let exactTimer: number | null = null;
     let disposed = false;
+    let checking = false;
 
-    const runCheck = () => {
-      if (disposed) return;
-      const current = remindersRef.current;
-      if (!current || current.length === 0) return;
+    const getFallbackGraceMs = () =>
+      isBackgroundPushActive() && navigator.onLine !== false ? 95_000 : 0;
 
-      const dueList = collectDueReminderNotifications(current, Date.now());
-      for (const item of dueList) {
-        void sendLockScreenNotification(item.title, item.body, item.tag);
+    const runCheck = async () => {
+      if (disposed || checking) return;
+      checking = true;
+      try {
+        await syncFiredTagsFromSwCache();
+        if (disposed) return;
+        const current = remindersRef.current;
+        if (!current || current.length === 0) return;
+
+        const dueList = collectDueReminderNotifications(
+          current,
+          Date.now(),
+          getFallbackGraceMs()
+        );
+        for (const item of dueList) {
+          void sendLockScreenNotification(item.title, item.body, item.tag);
+        }
+      } finally {
+        checking = false;
       }
     };
 
@@ -804,12 +893,13 @@ export default function App() {
       if (!current || current.length === 0) return;
 
       const now = Date.now();
+      const graceMs = getFallbackGraceMs();
       let nearestDelay = Infinity;
       for (const rem of current) {
         if (rem.deletedAt || !rem.enabled) continue;
         const info = getNextPushInfo(rem, now);
-        if (info && info.targetMs > now) {
-          const delay = info.targetMs - now;
+        if (info && info.targetMs + graceMs > now) {
+          const delay = info.targetMs + graceMs - now;
           if (delay < nearestDelay) {
             nearestDelay = delay;
           }
@@ -818,15 +908,13 @@ export default function App() {
 
       if (nearestDelay < 24 * 60 * 60_000) {
         exactTimer = window.setTimeout(() => {
-          runCheck();
-          scheduleNext();
+          void runCheck().then(scheduleNext);
         }, Math.max(250, nearestDelay + 250));
       }
     };
 
     const checkAndRearm = () => {
-      runCheck();
-      scheduleNext();
+      void runCheck().then(scheduleNext);
     };
 
     const onVisibilityChange = () => {
@@ -834,6 +922,10 @@ export default function App() {
         checkAndRearm();
       }
     };
+
+    const unsubscribePush = subscribePushStatus(() => {
+      scheduleNext();
+    });
 
     checkAndRearm();
     const intervalId = window.setInterval(checkAndRearm, 15_000);
@@ -845,6 +937,7 @@ export default function App() {
 
     return () => {
       disposed = true;
+      unsubscribePush();
       if (exactTimer !== null) window.clearTimeout(exactTimer);
       window.clearInterval(intervalId);
       window.removeEventListener('focus', checkAndRearm);

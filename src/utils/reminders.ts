@@ -457,6 +457,65 @@ function markSlotFired(slotKey: string, map: Record<string, number>, nowMs: numb
   map[slotKey] = nowMs;
 }
 
+const PUSH_FIRED_CACHE = 'qltc-push-fired-v1';
+
+export function markReminderSlotFired(slotKey: string, nowMs = Date.now()): void {
+  if (!slotKey) return;
+  if (firedMemory.has(slotKey)) return;
+  const map = readFiredMap(nowMs);
+  if (!Object.prototype.hasOwnProperty.call(map, slotKey)) {
+    markSlotFired(slotKey, map, nowMs);
+    writeFiredMap(map);
+  } else {
+    firedMemory.add(slotKey);
+  }
+}
+
+export async function syncFiredTagsFromSwCache(nowMs = Date.now()): Promise<void> {
+  if (typeof window === 'undefined' || !('caches' in window)) return;
+  try {
+    const cache = await window.caches.open(PUSH_FIRED_CACHE);
+    const requests = await cache.keys();
+    if (requests.length === 0) return;
+
+    const map = readFiredMap(nowMs);
+    let dirty = false;
+
+    for (const req of requests) {
+      const idx = req.url.indexOf('/_push_fired/');
+      if (idx === -1) continue;
+      const encoded = req.url.slice(idx + '/_push_fired/'.length);
+      let tag = '';
+      try {
+        tag = decodeURIComponent(encoded);
+      } catch {
+        continue;
+      }
+
+      const res = await cache.match(req);
+      const tsText = res ? await res.text() : '';
+      const ts = parseInt(tsText, 10);
+      const validTs = Number.isFinite(ts) ? ts : nowMs;
+
+      if (nowMs - validTs >= FIRED_TTL_MS) {
+        await cache.delete(req);
+        continue;
+      }
+
+      if (tag && !hasFiredSlot(tag, map)) {
+        markSlotFired(tag, map, validTs);
+        dirty = true;
+      }
+    }
+
+    if (dirty) {
+      writeFiredMap(map);
+    }
+  } catch {
+    // Ignore cache access errors
+  }
+}
+
 export function clearReminderFiredSlots(reminderId: string): void {
   const needle = `:${reminderId}:`;
   for (const key of Array.from(firedMemory)) {
@@ -464,18 +523,42 @@ export function clearReminderFiredSlots(reminderId: string): void {
   }
   try {
     const raw = localStorage.getItem(FIRED_STORAGE_KEY);
-    if (!raw) return;
-    const parsed = JSON.parse(raw) as Record<string, number>;
-    let changed = false;
-    for (const key of Object.keys(parsed)) {
-      if (key.includes(needle)) {
-        delete parsed[key];
-        changed = true;
+    if (raw) {
+      const parsed = JSON.parse(raw) as Record<string, number>;
+      let changed = false;
+      for (const key of Object.keys(parsed)) {
+        if (key.includes(needle)) {
+          delete parsed[key];
+          changed = true;
+        }
       }
+      if (changed) writeFiredMap(parsed);
     }
-    if (changed) writeFiredMap(parsed);
   } catch {
     // Ignore
+  }
+
+  if (typeof window !== 'undefined' && 'caches' in window) {
+    void window.caches
+      .open(PUSH_FIRED_CACHE)
+      .then(async (cache) => {
+        const requests = await cache.keys();
+        for (const req of requests) {
+          const idx = req.url.indexOf('/_push_fired/');
+          if (idx === -1) continue;
+          try {
+            const tag = decodeURIComponent(req.url.slice(idx + '/_push_fired/'.length));
+            if (tag.includes(needle)) {
+              await cache.delete(req);
+            }
+          } catch {
+            // Ignore
+          }
+        }
+      })
+      .catch(() => {
+        // Ignore
+      });
   }
 }
 
@@ -490,7 +573,8 @@ export interface DueReminderNotification {
 
 export function collectDueReminderNotifications(
   reminders: ReminderItem[],
-  nowMs = Date.now()
+  nowMs = Date.now(),
+  minElapsedMs = 0
 ): DueReminderNotification[] {
   if (!reminders || reminders.length === 0) return [];
 
@@ -529,6 +613,9 @@ export function collectDueReminderNotifications(
           if (elapsed > MAX_REPEAT_WINDOW_MS) continue;
 
           const step = Math.floor(elapsed / repeatMs);
+          const stepStartMs = occ.scheduledMs + step * repeatMs;
+          if (nowMs - stepStartMs < minElapsedMs) continue;
+
           // Silently mark earlier skipped slots so unlocking never spams multiple alerts
           if (step > 0) {
             if (!hasFiredSlot(dueKey, firedMap)) {
@@ -562,6 +649,7 @@ export function collectDueReminderNotifications(
             });
           }
         } else if (elapsed <= DUE_GRACE_MS) {
+          if (elapsed < minElapsedMs) continue;
           if (!hasFiredSlot(dueKey, firedMap)) {
             markSlotFired(dueKey, firedMap, nowMs);
             mapDirty = true;
@@ -575,7 +663,7 @@ export function collectDueReminderNotifications(
             });
           }
         }
-      } else if (leadMs > 0 && nowMs >= occ.scheduledMs - leadMs) {
+      } else if (leadMs > 0 && nowMs >= occ.scheduledMs - leadMs + minElapsedMs) {
         if (!hasFiredSlot(preKey, firedMap)) {
           markSlotFired(preKey, firedMap, nowMs);
           mapDirty = true;
