@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import webpush from 'web-push';
+import { sendNotification } from 'web-push';
 import type { SyncedReminder } from './schedule.js';
 
 export type ApiRequest = IncomingMessage & {
@@ -374,8 +374,7 @@ export async function sendWebPushNotification(
   if (!publicKey || !privateKey) return 'error';
 
   try {
-    webpush.setVapidDetails(resolveVapidSubject(req), publicKey, privateKey);
-    await webpush.sendNotification(
+    await sendNotification(
       subscription,
       JSON.stringify({
         title: payload.title.slice(0, 180),
@@ -383,7 +382,15 @@ export async function sendWebPushNotification(
         tag: payload.tag.slice(0, 200),
         url: '/',
       }),
-      { TTL: 3600, urgency: 'high' }
+      {
+        TTL: 3600,
+        urgency: 'high',
+        vapidDetails: {
+          subject: resolveVapidSubject(req),
+          publicKey,
+          privateKey,
+        },
+      }
     );
     return 'ok';
   } catch (err) {
