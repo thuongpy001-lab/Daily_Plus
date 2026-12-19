@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   History,
@@ -14,6 +14,7 @@ import {
   AlertTriangle,
   Copy,
   Check,
+  Minus,
   X,
   CheckSquare,
   Square,
@@ -25,12 +26,29 @@ import { renderStorageBadge } from './AllocateTab';
 
 interface HistoryTabProps {
   records: AllocationRecord[];
+  onUpdateRecord: (record: AllocationRecord) => void;
   onDeleteRecord: (id: string) => void;
   onClearAll: () => void;
   onNavigateToAllocate: () => void;
   mode?: 'preview' | 'full';
   onOpenAll?: () => void;
   onBack?: () => void;
+}
+
+const RENT_TRANSFER_KEY = '__house_rent__';
+const SWIPE_TOGGLE_THRESHOLD = 48;
+
+function getTransferStats(rec: AllocationRecord) {
+  const total = 1 + rec.allocations.length;
+  const done =
+    (rec.houseRentTransferred ? 1 : 0) +
+    rec.allocations.reduce((count, item) => count + (item.transferred ? 1 : 0), 0);
+  return {
+    done,
+    total,
+    allDone: total > 0 && done === total,
+    someDone: done > 0 && done < total,
+  };
 }
 
 function getFundMiniCardStyle(fundId: string): string {
@@ -52,6 +70,7 @@ function getFundMiniCardStyle(fundId: string): string {
 
 export const HistoryTab: React.FC<HistoryTabProps> = ({
   records,
+  onUpdateRecord,
   onDeleteRecord,
   onClearAll,
   onNavigateToAllocate,
@@ -61,26 +80,60 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
 }) => {
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [expandedRecordId, setExpandedRecordId] = useState<string | null>(null);
-  const [detailRecord, setDetailRecord] = useState<AllocationRecord | null>(null);
+  const [detailRecordId, setDetailRecordId] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [showClearConfirm, setShowClearConfirm] = useState<boolean>(false);
+
+  // Drag-to-paint vertical swipe on checkbox column
+  const [dragPreview, setDragPreview] = useState<{
+    recordId: string;
+    targetValue: boolean;
+    keys: string[];
+  } | null>(null);
+  const dragBatchRef = useRef<{
+    recordId: string;
+    pointerId: number;
+    targetValue: boolean;
+    keys: Set<string>;
+  } | null>(null);
+
+  // Horizontal swipe-to-check/uncheck-all bar
+  const [swipeUi, setSwipeUi] = useState<{
+    recordId: string;
+    offset: number;
+    triggered: 'all' | 'none' | null;
+  } | null>(null);
+  const swipeRef = useRef<{
+    recordId: string;
+    pointerId: number;
+    startX: number;
+    startY: number;
+    horizontal: boolean;
+    lastOffset: number;
+  } | null>(null);
+  const swipeJustTriggeredRef = useRef(false);
 
   // Selective Excel export modal state
   const [showExportModal, setShowExportModal] = useState<boolean>(false);
   const [selectedExportIds, setSelectedExportIds] = useState<string[]>([]);
   const [exportError, setExportError] = useState<string | null>(null);
 
+  const detailRecord = useMemo(
+    () => (detailRecordId ? records.find((r) => r.id === detailRecordId) ?? null : null),
+    [records, detailRecordId]
+  );
+
   // Close open modals on Escape
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       if (showExportModal) setShowExportModal(false);
-      else if (detailRecord) setDetailRecord(null);
+      else if (detailRecordId) setDetailRecordId(null);
       else if (showClearConfirm) setShowClearConfirm(false);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [showExportModal, detailRecord, showClearConfirm]);
+  }, [showExportModal, detailRecordId, showClearConfirm]);
 
   // Filter records based on search term (used in Level 2 full listview)
   const filteredRecords = useMemo(() => {
@@ -95,12 +148,12 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
     );
   }, [records, searchTerm]);
 
-  // Keep detail modal in sync if record is deleted
+  // Close detail modal if record is deleted
   useEffect(() => {
-    if (detailRecord && !records.some((r) => r.id === detailRecord.id)) {
-      setDetailRecord(null);
+    if (detailRecordId && !records.some((r) => r.id === detailRecordId)) {
+      setDetailRecordId(null);
     }
-  }, [records, detailRecord]);
+  }, [records, detailRecordId]);
 
   // Summary metrics
   const totalAllocatedAllTime = records.reduce((sum, r) => sum + r.totalIncome, 0);
@@ -166,73 +219,439 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
     }
   };
 
-  const renderBreakdownTable = (rec: AllocationRecord, keyPrefix: string) => (
-    <div className="bg-white rounded-xl border border-slate-200 overflow-x-auto">
-      <table className="w-full text-left text-xs">
-        <thead className="bg-slate-100 text-slate-700 font-bold border-b border-slate-200 text-[10px] sm:text-[11px]">
-          <tr>
-            <th className="py-2 px-2.5 sm:px-3">Quỹ</th>
-            <th className="py-2 px-2">Nơi lưu</th>
-            <th className="py-2 px-1.5 text-center">%</th>
-            <th className="py-2 px-2.5 sm:px-3 text-right">Số tiền</th>
-            <th className="py-2 px-2 text-center">Chép</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-slate-100 text-xs">
-          <tr>
-            <td className="py-2 px-2.5 sm:px-3 font-semibold text-slate-800">Tiền nhà</td>
-            <td className="py-2 px-2">{renderStorageBadge(rec.houseRentStorage || 'SHB')}</td>
-            <td className="py-2 px-1.5 text-center text-slate-500 text-[11px]">—</td>
-            <td className="py-2 px-2.5 sm:px-3 text-right font-bold text-slate-800 font-mono-num whitespace-nowrap">
-              {formatCurrencyVND(rec.houseRent)}
-            </td>
-            <td className="py-2 px-2 text-center">
-              <button
-                type="button"
-                onClick={() => handleCopy(rec.houseRent.toString(), `${keyPrefix}_rent_${rec.id}`)}
-                aria-label="Sao chép tiền nhà"
-                className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+  const getRowChecked = (rec: AllocationRecord, key: string): boolean => {
+    if (dragPreview && dragPreview.recordId === rec.id && dragPreview.keys.includes(key)) {
+      return dragPreview.targetValue;
+    }
+    if (key === RENT_TRANSFER_KEY) return Boolean(rec.houseRentTransferred);
+    return Boolean(rec.allocations.find((a) => a.fundId === key)?.transferred);
+  };
+
+  const applyRowTransfers = (rec: AllocationRecord, keys: Iterable<string>, value: boolean) => {
+    const keySet = new Set(keys);
+    if (keySet.size === 0) return;
+
+    let changed = false;
+    const nextRentTransferred = keySet.has(RENT_TRANSFER_KEY)
+      ? value
+      : Boolean(rec.houseRentTransferred);
+    if (nextRentTransferred !== Boolean(rec.houseRentTransferred)) {
+      changed = true;
+    }
+
+    const nextAllocations = rec.allocations.map((item) => {
+      if (!keySet.has(item.fundId)) return item;
+      if (Boolean(item.transferred) === value) return item;
+      changed = true;
+      return { ...item, transferred: value };
+    });
+
+    if (!changed) return;
+    onUpdateRecord({
+      ...rec,
+      houseRentTransferred: nextRentTransferred,
+      allocations: nextAllocations,
+    });
+  };
+
+  const toggleSingleTransfer = (rec: AllocationRecord, key: string) => {
+    const current =
+      key === RENT_TRANSFER_KEY
+        ? Boolean(rec.houseRentTransferred)
+        : Boolean(rec.allocations.find((a) => a.fundId === key)?.transferred);
+    applyRowTransfers(rec, [key], !current);
+  };
+
+  const setAllTransferred = (rec: AllocationRecord, value: boolean) => {
+    const allKeys = [RENT_TRANSFER_KEY, ...rec.allocations.map((a) => a.fundId)];
+    applyRowTransfers(rec, allKeys, value);
+  };
+
+  const handleCheckboxPointerDown = (
+    e: React.PointerEvent<HTMLButtonElement>,
+    rec: AllocationRecord,
+    rowKey: string
+  ) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.stopPropagation();
+    const current =
+      rowKey === RENT_TRANSFER_KEY
+        ? Boolean(rec.houseRentTransferred)
+        : Boolean(rec.allocations.find((a) => a.fundId === rowKey)?.transferred);
+    const targetValue = !current;
+    dragBatchRef.current = {
+      recordId: rec.id,
+      pointerId: e.pointerId,
+      targetValue,
+      keys: new Set([rowKey]),
+    };
+    setDragPreview({ recordId: rec.id, targetValue, keys: [rowKey] });
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore if pointer capture is unsupported
+    }
+  };
+
+  const handleCheckboxPointerMove = (
+    e: React.PointerEvent<HTMLButtonElement>,
+    rec: AllocationRecord
+  ) => {
+    const batch = dragBatchRef.current;
+    if (!batch || batch.recordId !== rec.id || batch.pointerId !== e.pointerId) return;
+    const hit = document.elementFromPoint(e.clientX, e.clientY);
+    const cell = hit?.closest('[data-transfer-row]') as HTMLElement | null;
+    if (!cell) return;
+    const table = cell.closest('[data-transfer-table]');
+    if (!table || table.getAttribute('data-transfer-table') !== rec.id) return;
+    const key = cell.getAttribute('data-transfer-row');
+    if (!key || batch.keys.has(key)) return;
+    batch.keys.add(key);
+    setDragPreview({
+      recordId: rec.id,
+      targetValue: batch.targetValue,
+      keys: Array.from(batch.keys),
+    });
+  };
+
+  const finishCheckboxDrag = (rec: AllocationRecord, pointerId: number, commit: boolean) => {
+    const batch = dragBatchRef.current;
+    if (!batch || batch.recordId !== rec.id || batch.pointerId !== pointerId) return;
+    dragBatchRef.current = null;
+    setDragPreview(null);
+    if (commit) {
+      applyRowTransfers(rec, batch.keys, batch.targetValue);
+    }
+  };
+
+  const handleSwipeBarPointerDown = (
+    e: React.PointerEvent<HTMLDivElement>,
+    rec: AllocationRecord
+  ) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if ((e.target as HTMLElement).closest('button')) return;
+    swipeRef.current = {
+      recordId: rec.id,
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      horizontal: false,
+      lastOffset: 0,
+    };
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore if pointer capture is unsupported
+    }
+  };
+
+  const handleSwipeBarPointerMove = (
+    e: React.PointerEvent<HTMLDivElement>,
+    rec: AllocationRecord
+  ) => {
+    const st = swipeRef.current;
+    if (!st || st.recordId !== rec.id || st.pointerId !== e.pointerId) return;
+    const dx = e.clientX - st.startX;
+    const dy = e.clientY - st.startY;
+    if (!st.horizontal) {
+      if (Math.abs(dx) < 8) return;
+      if (Math.abs(dy) > Math.abs(dx)) {
+        swipeRef.current = null;
+        return;
+      }
+      st.horizontal = true;
+    }
+    const clamped = Math.max(-72, Math.min(72, dx));
+    st.lastOffset = dx;
+    setSwipeUi({
+      recordId: rec.id,
+      offset: clamped,
+      triggered:
+        dx >= SWIPE_TOGGLE_THRESHOLD
+          ? 'all'
+          : dx <= -SWIPE_TOGGLE_THRESHOLD
+          ? 'none'
+          : null,
+    });
+  };
+
+  const finishSwipeBar = (rec: AllocationRecord, pointerId: number, commit: boolean) => {
+    const st = swipeRef.current;
+    if (!st || st.recordId !== rec.id || st.pointerId !== pointerId) return;
+    const dx = st.lastOffset;
+    const wasHorizontal = st.horizontal;
+    swipeRef.current = null;
+    setSwipeUi(null);
+    if (commit && wasHorizontal && Math.abs(dx) >= SWIPE_TOGGLE_THRESHOLD) {
+      swipeJustTriggeredRef.current = true;
+      setAllTransferred(rec, dx > 0);
+      window.setTimeout(() => {
+        swipeJustTriggeredRef.current = false;
+      }, 250);
+    }
+  };
+
+  const renderBreakdownTable = (rec: AllocationRecord, keyPrefix: string) => {
+    const rowKeys = [RENT_TRANSFER_KEY, ...rec.allocations.map((a) => a.fundId)];
+    const previewDone = rowKeys.reduce((acc, k) => acc + (getRowChecked(rec, k) ? 1 : 0), 0);
+    const totalRows = rowKeys.length;
+    const allChecked = totalRows > 0 && previewDone === totalRows;
+    const someChecked = previewDone > 0 && previewDone < totalRows;
+    const progressPct = totalRows > 0 ? Math.round((previewDone / totalRows) * 100) : 0;
+
+    const activeSwipe = swipeUi?.recordId === rec.id ? swipeUi : null;
+    const swipeRightActive = activeSwipe?.triggered === 'all';
+    const swipeLeftActive = activeSwipe?.triggered === 'none';
+
+    const renderRowCheckbox = (rowKey: string, label: string) => {
+      const checked = getRowChecked(rec, rowKey);
+      return (
+        <td
+          data-transfer-row={rowKey}
+          className="py-1.5 pl-1.5 pr-1 text-center align-middle w-9 touch-none select-none"
+        >
+          <button
+            type="button"
+            role="checkbox"
+            aria-checked={checked}
+            aria-label={`Đã chuyển ${label}`}
+            onPointerDown={(e) => handleCheckboxPointerDown(e, rec, rowKey)}
+            onPointerMove={(e) => handleCheckboxPointerMove(e, rec)}
+            onPointerUp={(e) => finishCheckboxDrag(rec, e.pointerId, true)}
+            onPointerCancel={(e) => finishCheckboxDrag(rec, e.pointerId, false)}
+            onClick={(e) => {
+              if (e.detail === 0) toggleSingleTransfer(rec, rowKey);
+            }}
+            className="w-8 h-8 inline-flex items-center justify-center rounded-lg cursor-pointer touch-none select-none [-webkit-tap-highlight-color:transparent]"
+          >
+            <span
+              className={`w-5 h-5 rounded-[6px] border-2 flex items-center justify-center transition-colors ${
+                checked
+                  ? 'bg-[#E85627] border-[#E85627] text-white shadow-2xs'
+                  : 'bg-white border-slate-400 hover:border-[#E85627]'
+              }`}
+            >
+              {checked && <Check className="w-3.5 h-3.5 stroke-[3]" />}
+            </span>
+          </button>
+        </td>
+      );
+    };
+
+    return (
+      <div className="space-y-2">
+        {/* Swipe-to-toggle-all progress bar */}
+        <div
+          onPointerDown={(e) => handleSwipeBarPointerDown(e, rec)}
+          onPointerMove={(e) => handleSwipeBarPointerMove(e, rec)}
+          onPointerUp={(e) => finishSwipeBar(rec, e.pointerId, true)}
+          onPointerCancel={(e) => finishSwipeBar(rec, e.pointerId, false)}
+          className={`relative overflow-hidden rounded-xl border select-none touch-pan-y transition-colors [-webkit-tap-highlight-color:transparent] ${
+            swipeRightActive
+              ? 'border-emerald-400 bg-emerald-50'
+              : swipeLeftActive
+              ? 'border-slate-300 bg-slate-100'
+              : allChecked
+              ? 'border-emerald-200 bg-emerald-50/60'
+              : 'border-slate-200 bg-slate-50/90'
+          }`}
+        >
+          {/* Progress background fill */}
+          <div
+            className={`absolute inset-y-0 left-0 pointer-events-none transition-all duration-150 ${
+              swipeLeftActive
+                ? 'bg-slate-200/70'
+                : allChecked || swipeRightActive
+                ? 'bg-emerald-100/80'
+                : 'bg-[#FFE6DB]/65'
+            }`}
+            style={{ width: `${swipeRightActive ? 100 : swipeLeftActive ? 0 : progressPct}%` }}
+          />
+          <div
+            className="relative flex items-center justify-between gap-2 px-2.5 py-2 transition-transform duration-75"
+            style={activeSwipe ? { transform: `translateX(${activeSwipe.offset * 0.28}px)` } : undefined}
+          >
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span
+                className={`text-xs font-bold whitespace-nowrap ${
+                  swipeRightActive
+                    ? 'text-emerald-700'
+                    : swipeLeftActive
+                    ? 'text-slate-600'
+                    : allChecked
+                    ? 'text-emerald-700'
+                    : 'text-slate-800'
+                }`}
               >
-                {copiedKey === `${keyPrefix}_rent_${rec.id}` ? (
-                  <Check className="w-3.5 h-3.5 text-[#E85627] inline" />
-                ) : (
-                  <Copy className="w-3.5 h-3.5 inline" />
-                )}
-              </button>
-            </td>
-          </tr>
-          {rec.allocations.map((item) => (
-            <tr key={item.fundId}>
-              <td className="py-2 px-2.5 sm:px-3 font-semibold text-slate-800">{item.name}</td>
-              <td className="py-2 px-2">{renderStorageBadge(item.storageLocation)}</td>
-              <td className="py-2 px-1.5 text-center font-mono-num text-slate-600 text-[11px]">
-                {item.percentage}%
-              </td>
-              <td className="py-2 px-2.5 sm:px-3 text-right font-bold text-slate-800 font-mono-num whitespace-nowrap">
-                {formatCurrencyVND(item.amount)}
-              </td>
-              <td className="py-2 px-2 text-center">
-                <button
-                  type="button"
-                  onClick={() =>
-                    handleCopy(item.amount.toString(), `${keyPrefix}_${item.fundId}_${rec.id}`)
-                  }
-                  aria-label={`Sao chép ${item.name}`}
-                  className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
-                >
-                  {copiedKey === `${keyPrefix}_${item.fundId}_${rec.id}` ? (
-                    <Check className="w-3.5 h-3.5 text-[#E85627] inline" />
-                  ) : (
-                    <Copy className="w-3.5 h-3.5 inline" />
-                  )}
-                </button>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
+                {swipeRightActive
+                  ? 'Thả để tick tất cả'
+                  : swipeLeftActive
+                  ? 'Thả để bỏ tất cả'
+                  : allChecked
+                  ? `Đã chuyển đủ (${previewDone}/${totalRows})`
+                  : `Đã chuyển ${previewDone}/${totalRows}`}
+              </span>
+              {!activeSwipe && (
+                <span className="text-[10px] text-slate-400 font-medium truncate hidden min-[370px]:inline">
+                  · Vuốt ngang hoặc dọc ô tick
+                </span>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (swipeJustTriggeredRef.current) return;
+                setAllTransferred(rec, !allChecked);
+              }}
+              className={`shrink-0 h-7 px-2.5 rounded-lg text-[11px] font-bold cursor-pointer transition-colors whitespace-nowrap [-webkit-tap-highlight-color:transparent] ${
+                allChecked
+                  ? 'bg-white/90 text-slate-600 border border-slate-200 hover:bg-white'
+                  : 'bg-[#E85627] text-white hover:bg-[#D1481C] shadow-2xs'
+              }`}
+            >
+              {allChecked ? 'Bỏ hết' : 'Đủ hết'}
+            </button>
+          </div>
+        </div>
+
+        {/* Breakdown Table */}
+        <div className="bg-white rounded-xl border border-slate-200 overflow-x-auto">
+          <table
+            data-transfer-table={rec.id}
+            className="w-full text-left text-xs border-collapse"
+          >
+            <thead className="bg-slate-100 text-slate-700 font-bold border-b border-slate-200 text-[10px] sm:text-[11px]">
+              <tr>
+                <th className="py-1.5 pl-1.5 pr-1 text-center w-9">
+                  <button
+                    type="button"
+                    role="checkbox"
+                    aria-checked={allChecked ? true : someChecked ? 'mixed' : false}
+                    aria-label={allChecked ? 'Bỏ chọn tất cả' : 'Đánh dấu đã chuyển tất cả'}
+                    onClick={() => setAllTransferred(rec, !allChecked)}
+                    className="w-8 h-8 inline-flex items-center justify-center rounded-lg cursor-pointer [-webkit-tap-highlight-color:transparent]"
+                  >
+                    <span
+                      className={`w-5 h-5 rounded-[6px] border-2 flex items-center justify-center transition-colors ${
+                        allChecked
+                          ? 'bg-[#E85627] border-[#E85627] text-white'
+                          : someChecked
+                          ? 'bg-[#FFF3EE] border-[#E85627] text-[#E85627]'
+                          : 'bg-white border-slate-400 hover:border-[#E85627]'
+                      }`}
+                    >
+                      {allChecked ? (
+                        <Check className="w-3.5 h-3.5 stroke-[3]" />
+                      ) : someChecked ? (
+                        <Minus className="w-3.5 h-3.5 stroke-[3]" />
+                      ) : null}
+                    </span>
+                  </button>
+                </th>
+                <th className="py-2 px-1.5 sm:px-2.5">Quỹ</th>
+                <th className="py-2 px-1.5 sm:px-2">Nơi lưu</th>
+                <th className="py-2 px-1 text-center">%</th>
+                <th className="py-2 px-1.5 sm:px-2.5 text-right">Số tiền</th>
+                <th className="py-2 px-1.5 text-center w-8">Chép</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 text-xs">
+              {(() => {
+                const rentDone = getRowChecked(rec, RENT_TRANSFER_KEY);
+                return (
+                  <tr className={`transition-colors ${rentDone ? 'bg-emerald-50/45' : ''}`}>
+                    {renderRowCheckbox(RENT_TRANSFER_KEY, 'Tiền nhà')}
+                    <td
+                      className={`py-2 px-1.5 sm:px-2.5 font-semibold leading-snug ${
+                        rentDone ? 'line-through text-slate-400' : 'text-slate-800'
+                      }`}
+                    >
+                      Tiền nhà
+                    </td>
+                    <td className="py-2 px-1.5 sm:px-2">
+                      {renderStorageBadge(rec.houseRentStorage || 'SHB', 'whitespace-nowrap')}
+                    </td>
+                    <td className="py-2 px-1 text-center text-slate-500 text-[11px]">—</td>
+                    <td
+                      className={`py-2 px-1.5 sm:px-2.5 text-right font-bold font-mono-num whitespace-nowrap ${
+                        rentDone ? 'text-slate-500' : 'text-slate-800'
+                      }`}
+                    >
+                      {formatCurrencyVND(rec.houseRent)}
+                    </td>
+                    <td className="py-2 px-1.5 text-center">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleCopy(rec.houseRent.toString(), `${keyPrefix}_rent_${rec.id}`)
+                        }
+                        aria-label="Sao chép tiền nhà"
+                        className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+                      >
+                        {copiedKey === `${keyPrefix}_rent_${rec.id}` ? (
+                          <Check className="w-3.5 h-3.5 text-[#E85627] inline" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5 inline" />
+                        )}
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })()}
+              {rec.allocations.map((item) => {
+                const rowDone = getRowChecked(rec, item.fundId);
+                return (
+                  <tr
+                    key={item.fundId}
+                    className={`transition-colors ${rowDone ? 'bg-emerald-50/45' : ''}`}
+                  >
+                    {renderRowCheckbox(item.fundId, item.name)}
+                    <td
+                      className={`py-2 px-1.5 sm:px-2.5 font-semibold leading-snug ${
+                        rowDone ? 'line-through text-slate-400' : 'text-slate-800'
+                      }`}
+                    >
+                      {item.name}
+                    </td>
+                    <td className="py-2 px-1.5 sm:px-2">
+                      {renderStorageBadge(item.storageLocation, 'whitespace-nowrap')}
+                    </td>
+                    <td className="py-2 px-1 text-center font-mono-num text-slate-600 text-[11px]">
+                      {item.percentage}%
+                    </td>
+                    <td
+                      className={`py-2 px-1.5 sm:px-2.5 text-right font-bold font-mono-num whitespace-nowrap ${
+                        rowDone ? 'text-slate-500' : 'text-slate-800'
+                      }`}
+                    >
+                      {formatCurrencyVND(item.amount)}
+                    </td>
+                    <td className="py-2 px-1.5 text-center">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleCopy(item.amount.toString(), `${keyPrefix}_${item.fundId}_${rec.id}`)
+                        }
+                        aria-label={`Sao chép ${item.name}`}
+                        className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+                      >
+                        {copiedKey === `${keyPrefix}_${item.fundId}_${rec.id}` ? (
+                          <Check className="w-3.5 h-3.5 text-[#E85627] inline" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5 inline" />
+                        )}
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div className="space-y-4 max-w-6xl mx-auto">
@@ -363,16 +782,18 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
               </div>
             ) : (
               <div className="flex gap-3 overflow-x-auto snap-x snap-mandatory scroll-pl-3 sm:scroll-pl-0 overscroll-x-contain no-scrollbar -mx-3 px-3 sm:mx-0 sm:px-0 pb-1">
-                {records.map((rec) => (
+                {records.map((rec) => {
+                  const stats = getTransferStats(rec);
+                  return (
                   <div
                     key={rec.id}
                     role="button"
                     tabIndex={0}
-                    onClick={() => setDetailRecord(rec)}
+                    onClick={() => setDetailRecordId(rec.id)}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault();
-                        setDetailRecord(rec);
+                        setDetailRecordId(rec.id);
                       }
                     }}
                     className={`${
@@ -434,10 +855,17 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
                         {rec.allocations.map((fund) => (
                           <div
                             key={fund.fundId}
-                            className={`border rounded-lg px-2 py-1.5 min-w-0 ${getFundMiniCardStyle(fund.fundId)}`}
+                            className={`border rounded-lg px-2 py-1.5 min-w-0 ${getFundMiniCardStyle(fund.fundId)} ${
+                              fund.transferred ? 'opacity-70' : ''
+                            }`}
                           >
-                            <div className="text-[10px] truncate opacity-85">
-                              {fund.name} ({fund.percentage}%)
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="text-[10px] truncate opacity-85">
+                                {fund.name} ({fund.percentage}%)
+                              </span>
+                              {fund.transferred && (
+                                <Check className="w-3 h-3 text-emerald-600 shrink-0 stroke-[3]" />
+                              )}
                             </div>
                             <div className="font-bold font-mono-num tabular-nums text-[11px] truncate mt-0.5">
                               {formatCurrencyVND(fund.amount)}
@@ -448,9 +876,20 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
                     </div>
 
                     {/* Footer cue */}
-                    <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-between text-[11px]">
-                      <span className="text-slate-500 truncate">
-                        Nhà: <strong className="font-mono-num text-slate-700">{formatCurrencyVND(rec.houseRent)}</strong>
+                    <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-between gap-2 text-[11px]">
+                      <span
+                        className={`truncate font-semibold inline-flex items-center gap-1 ${
+                          stats.allDone
+                            ? 'text-emerald-700'
+                            : stats.done > 0
+                            ? 'text-[#C94218]'
+                            : 'text-slate-500 font-normal'
+                        }`}
+                      >
+                        {stats.allDone && <Check className="w-3 h-3 stroke-[3] shrink-0" />}
+                        <span className="font-mono-num">
+                          {stats.allDone ? 'Đã CK đủ' : `Đã CK ${stats.done}/${stats.total}`}
+                        </span>
                       </span>
                       <span className="text-[#E85627] font-semibold inline-flex items-center gap-0.5 shrink-0">
                         Chi tiết
@@ -458,7 +897,8 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
                       </span>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
@@ -563,6 +1003,7 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
             <div className="space-y-2.5">
               {filteredRecords.map((rec) => {
                 const isExpanded = expandedRecordId === rec.id;
+                const stats = getTransferStats(rec);
 
                 return (
                   <div
@@ -598,8 +1039,19 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
                                 </strong>
                               </span>
                               <span aria-hidden="true">·</span>
-                              <span className="font-mono-num tabular-nums">
-                                Nhà: {formatCurrencyVND(rec.houseRent)}
+                              <span
+                                className={`font-semibold font-mono-num inline-flex items-center gap-0.5 ${
+                                  stats.allDone
+                                    ? 'text-emerald-700'
+                                    : stats.done > 0
+                                    ? 'text-[#C94218]'
+                                    : 'text-slate-500 font-normal'
+                                }`}
+                              >
+                                {stats.allDone && <Check className="w-3 h-3 stroke-[3]" />}
+                                {stats.allDone
+                                  ? 'Đã CK đủ'
+                                  : `Đã CK ${stats.done}/${stats.total}`}
                               </span>
                             </div>
                           </div>
@@ -646,16 +1098,22 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
                         {rec.allocations.map((fund) => (
                           <div
                             key={fund.fundId}
-                            className={`border rounded-lg p-1.5 ${getFundMiniCardStyle(fund.fundId)}`}
+                            className={`border rounded-lg p-1.5 ${getFundMiniCardStyle(fund.fundId)} ${
+                              fund.transferred ? 'opacity-70' : ''
+                            }`}
                           >
                             <div className="flex items-center justify-between gap-1">
                               <span className="text-[10px] truncate opacity-85">
                                 {fund.name} ({fund.percentage}%)
                               </span>
-                              {fund.storageLocation && (
-                                <span className="text-[9px] font-bold shrink-0 opacity-90">
-                                  {fund.storageLocation}
-                                </span>
+                              {fund.transferred ? (
+                                <Check className="w-3 h-3 text-emerald-600 shrink-0 stroke-[3]" />
+                              ) : (
+                                fund.storageLocation && (
+                                  <span className="text-[9px] font-bold shrink-0 opacity-90">
+                                    {fund.storageLocation}
+                                  </span>
+                                )
                               )}
                             </div>
                             <span className="font-bold font-mono-num tabular-nums text-[11px] mt-0.5 block">
@@ -814,7 +1272,7 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
         {detailRecord && (
           <div
             className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/55 backdrop-blur-xs p-0 sm:p-4"
-            onClick={() => setDetailRecord(null)}
+            onClick={() => setDetailRecordId(null)}
           >
             <motion.div
               initial={{ y: 40, opacity: 0 }}
@@ -848,7 +1306,7 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
                 </div>
                 <button
                   type="button"
-                  onClick={() => setDetailRecord(null)}
+                  onClick={() => setDetailRecordId(null)}
                   aria-label="Đóng"
                   className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-500 hover:bg-slate-100 cursor-pointer shrink-0"
                 >
@@ -873,7 +1331,7 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
                   type="button"
                   onClick={() => {
                     onDeleteRecord(detailRecord.id);
-                    setDetailRecord(null);
+                    setDetailRecordId(null);
                   }}
                   className="h-11 px-4 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                 >

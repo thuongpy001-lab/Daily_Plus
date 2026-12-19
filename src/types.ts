@@ -25,6 +25,7 @@ export interface FundAllocationResult {
   iconName: string;
   colorClass: string;
   storageLocation?: string; // e.g. "SHB", "MoMo", "ZaloPay", "BIDV"
+  transferred?: boolean; // Checked off when user has transferred this fund
 }
 
 export interface AllocationRecord {
@@ -34,6 +35,7 @@ export interface AllocationRecord {
   totalIncome: number;
   houseRent: number;
   houseRentStorage?: string;
+  houseRentTransferred?: boolean; // Checked off when user has transferred house rent
   remainingIncome: number;
   allocations: FundAllocationResult[];
   quickTransferTotal: number; // Hỗ trợ bố mẹ + Tích lũy dài hạn

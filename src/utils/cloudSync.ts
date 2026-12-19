@@ -243,6 +243,7 @@ export const allocationRecordsCodec: CollectionCodec<AllocationRecord> = {
           iconName: clampStr(a.iconName, 64, 'Wallet'),
           colorClass: clampStr(a.colorClass, 40, 'amber'),
           storageLocation: clampStr(a.storageLocation, 80, ''),
+          transferred: Boolean(a.transferred),
         })
       );
     return {
@@ -252,6 +253,7 @@ export const allocationRecordsCodec: CollectionCodec<AllocationRecord> = {
         totalIncome: clampNum(rec.totalIncome, 0, MAX_NUM, 0),
         houseRent: clampNum(rec.houseRent, 0, MAX_NUM, 0),
         houseRentStorage: clampStr(rec.houseRentStorage, 80, 'SHB'),
+        houseRentTransferred: Boolean(rec.houseRentTransferred),
         remainingIncome: clampNum(rec.remainingIncome, -MAX_NUM, MAX_NUM, 0),
         allocations,
         quickTransferTotal: clampNum(rec.quickTransferTotal, 0, MAX_NUM, 0),
@@ -266,8 +268,14 @@ export const allocationRecordsCodec: CollectionCodec<AllocationRecord> = {
     totalIncome: clampNum(data.totalIncome, 0, MAX_NUM, 0),
     houseRent: clampNum(data.houseRent, 0, MAX_NUM, 0),
     houseRentStorage: clampStr(data.houseRentStorage, 80, 'SHB'),
+    houseRentTransferred: Boolean(data.houseRentTransferred),
     remainingIncome: clampNum(data.remainingIncome, -MAX_NUM, MAX_NUM, 0),
-    allocations: Array.isArray(data.allocations) ? (data.allocations as FundAllocationResult[]) : [],
+    allocations: Array.isArray(data.allocations)
+      ? (data.allocations as FundAllocationResult[]).map((a) => ({
+          ...a,
+          transferred: Boolean(a?.transferred),
+        }))
+      : [],
     quickTransferTotal: clampNum(data.quickTransferTotal, 0, MAX_NUM, 0),
     note: clampStr(data.note, 500, '') || undefined,
   }),

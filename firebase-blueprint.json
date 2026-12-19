@@ -119,6 +119,7 @@
         "totalIncome": { "type": "number" },
         "houseRent": { "type": "number" },
         "houseRentStorage": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "houseRentTransferred": { "type": "boolean" },
         "remainingIncome": { "type": "number" },
         "allocations": {
           "type": "array",

@@ -960,6 +960,14 @@ export default function App() {
     });
   };
 
+  const handleUpdateRecord = (updatedRecord: AllocationRecord) => {
+    setRecords((prev) => {
+      const updated = prev.map((r) => (r.id === updatedRecord.id ? updatedRecord : r));
+      safeSetLocalStorage(STORAGE_KEYS.HISTORY, JSON.stringify(updated));
+      return updated;
+    });
+  };
+
   const handleDeleteRecord = (id: string) => {
     setRecords((prev) => {
       const updated = prev.filter((r) => r.id !== id);
@@ -1168,6 +1176,7 @@ export default function App() {
                 <HistoryTab
                   mode="preview"
                   records={records}
+                  onUpdateRecord={handleUpdateRecord}
                   onDeleteRecord={handleDeleteRecord}
                   onClearAll={handleClearAllRecords}
                   onOpenAll={() => {
@@ -1194,6 +1203,7 @@ export default function App() {
               <HistoryTab
                 mode="full"
                 records={records}
+                onUpdateRecord={handleUpdateRecord}
                 onDeleteRecord={handleDeleteRecord}
                 onClearAll={handleClearAllRecords}
                 onBack={() => {

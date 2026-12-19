@@ -117,7 +117,7 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'ownerId', 'recordTimestamp', 'formattedDate', 'totalIncome',
-          'houseRent', 'houseRentStorage', 'remainingIncome', 'allocations',
+          'houseRent', 'houseRentStorage', 'houseRentTransferred', 'remainingIncome', 'allocations',
           'quickTransferTotal', 'note', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.ownerId) &&
@@ -128,6 +128,7 @@ service cloud.firestore {
         data.totalIncome is number && data.totalIncome >= 0 && data.totalIncome <= 1000000000000 &&
         data.houseRent is number && data.houseRent >= 0 && data.houseRent <= 1000000000000 &&
         data.houseRentStorage is string && data.houseRentStorage.size() <= 80 &&
+        (!('houseRentTransferred' in data) || data.houseRentTransferred is bool) &&
         data.remainingIncome is number && data.remainingIncome >= -1000000000000 && data.remainingIncome <= 1000000000000 &&
         isValidMapList(data.allocations, 20) &&
         data.quickTransferTotal is number && data.quickTransferTotal >= 0 && data.quickTransferTotal <= 1000000000000 &&
@@ -332,7 +333,7 @@ service cloud.firestore {
           isValidUpdateTimestamps() &&
           incoming().diff(existing()).affectedKeys().hasOnly([
             'recordTimestamp', 'formattedDate', 'totalIncome', 'houseRent',
-            'houseRentStorage', 'remainingIncome', 'allocations',
+            'houseRentStorage', 'houseRentTransferred', 'remainingIncome', 'allocations',
             'quickTransferTotal', 'note', 'updatedAt'
           ]) &&
           parentUserOwned(userId);
