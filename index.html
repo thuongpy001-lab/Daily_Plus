@@ -19,9 +19,33 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+      .preboot-splash{position:fixed;inset:0;background:#FAF8F5;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;font-family:'Manrope',system-ui,-apple-system,sans-serif;user-select:none}
+      .preboot-icon-wrap{position:relative;display:flex;align-items:center;justify-content:center;margin-bottom:20px}
+      .preboot-ring{position:absolute;width:76px;height:76px;border-radius:24px;border:2px solid rgba(232,86,39,.35);animation:pb-ring 2.1s cubic-bezier(.22,1,.36,1) infinite}
+      .preboot-logo{position:relative;width:72px;height:72px;border-radius:22px;object-fit:cover;box-shadow:0 10px 24px -6px rgba(232,86,39,.25);animation:pb-float 2.4s ease-in-out infinite}
+      .preboot-title{font-size:18px;font-weight:800;color:#0f172a;letter-spacing:-.02em;margin-bottom:18px}
+      .preboot-track{width:220px;height:6px;border-radius:999px;background:#EFE6DF;overflow:hidden;position:relative}
+      .preboot-bar{position:absolute;inset-block:0;width:45%;border-radius:999px;background:linear-gradient(90deg,#E85627,#F79A2E);animation:pb-sweep 1.25s ease-in-out infinite}
+      .preboot-text{margin-top:14px;font-size:12px;font-weight:500;color:#64748b}
+      @keyframes pb-float{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-5px) scale(1.03)}}
+      @keyframes pb-ring{0%{transform:scale(.92);opacity:.55}70%,100%{transform:scale(1.42);opacity:0}}
+      @keyframes pb-sweep{0%{transform:translateX(-110%)}100%{transform:translateX(240%)}}
+      @media (prefers-reduced-motion:reduce){.preboot-ring,.preboot-logo,.preboot-bar{animation:none}}
+    </style>
   </head>
   <body class="bg-slate-50 text-slate-900 antialiased selection:bg-[#E85627] selection:text-white">
-    <div id="root"></div>
+    <div id="root">
+      <div class="preboot-splash" role="status" aria-label="Đang mở ứng dụng Hũ Tài Chính">
+        <div class="preboot-icon-wrap">
+          <span class="preboot-ring" aria-hidden="true"></span>
+          <img class="preboot-logo" src="/apple-touch-icon.png" alt="Hũ Tài Chính" />
+        </div>
+        <div class="preboot-title">Hũ Tài Chính</div>
+        <div class="preboot-track"><div class="preboot-bar"></div></div>
+        <div class="preboot-text">Đang mở ứng dụng...</div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

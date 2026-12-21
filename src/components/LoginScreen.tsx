@@ -131,8 +131,18 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           initial={{ y: 40, opacity: 0.85 }}
           animate={{ y: 0, opacity: 1 }}
           transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-          className="relative z-10 w-full h-[68%] min-h-[420px] rounded-tl-[52px] rounded-tr-none bg-gradient-to-b from-[#6e6b69]/72 via-[#3a3837]/84 to-[#141415]/96 backdrop-blur-2xl border-t border-white/15 px-6 pt-10 pb-[max(2rem,env(safe-area-inset-bottom))] flex flex-col overflow-y-auto"
+          className="relative z-10 w-full h-[68%] min-h-[420px] rounded-tl-[52px] rounded-tr-none bg-gradient-to-b from-[#6e6b69]/72 via-[#3a3837]/84 to-[#141415]/96 backdrop-blur-2xl border-t border-white/15 px-6 pt-10 pb-[max(2rem,env(safe-area-inset-bottom))] flex flex-col overflow-hidden overflow-y-auto"
         >
+          {/* Active sign-in progress bar */}
+          {isSigningIn && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-0 h-[3px] bg-white/10 overflow-hidden"
+            >
+              <div className="h-full w-2/5 rounded-full bg-gradient-to-r from-[#E85627] via-[#F79A2E] to-[#F7C600] animate-splash-bar-sweep" />
+            </div>
+          )}
+
           {/* Brand Row */}
           <div className="flex items-center gap-2">
             <img

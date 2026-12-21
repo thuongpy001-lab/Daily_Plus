@@ -15,6 +15,7 @@ import { BudgetTab } from './components/BudgetTab';
 import { SettingsTab } from './components/SettingsTab';
 import { PersonalHubTab } from './components/hub/PersonalHubTab';
 import { LoginScreen } from './components/LoginScreen';
+import { PreLoginSplash } from './components/PreLoginSplash';
 import { AuthErrorKind } from './components/AuthErrorNotice';
 import { AppSettings, AllocationRecord, BudgetSession, FundRule } from './types';
 import { HubData } from './types/hub';
@@ -1081,18 +1082,9 @@ export default function App() {
     }
   };
 
-  // Minimal splash while Firebase restores persisted session
+  // Animated splash while Firebase restores persisted session
   if (!authReady) {
-    return (
-      <div className="min-h-screen bg-[#FAF8F5] flex flex-col items-center justify-center gap-3 p-6">
-        <img
-          src={APP_LOGO_URL}
-          alt="Hũ Tài Chính"
-          className="w-16 h-16 rounded-2xl shadow-md object-cover"
-        />
-        <span className="text-sm font-bold text-slate-800 tracking-tight">Hũ Tài Chính</span>
-      </div>
-    );
+    return <PreLoginSplash />;
   }
 
   // First-open login gate (skipped automatically once logged in or in guest mode)

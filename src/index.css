@@ -56,3 +56,76 @@
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
+@keyframes splash-float {
+  0%, 100% {
+    transform: translateY(0) scale(1);
+  }
+  50% {
+    transform: translateY(-5px) scale(1.03);
+  }
+}
+
+@keyframes splash-ring {
+  0% {
+    transform: scale(0.92);
+    opacity: 0.55;
+  }
+  70% {
+    transform: scale(1.42);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.42);
+    opacity: 0;
+  }
+}
+
+@keyframes splash-shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(220%);
+  }
+}
+
+@keyframes splash-bar-sweep {
+  0% {
+    transform: translateX(-60%);
+  }
+  100% {
+    transform: translateX(240%);
+  }
+}
+
+.animate-splash-float {
+  animation: splash-float 2.4s ease-in-out infinite;
+}
+
+.animate-splash-ring {
+  animation: splash-ring 2.1s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.animate-splash-ring-delayed {
+  animation: splash-ring 2.1s cubic-bezier(0.22, 1, 0.36, 1) 1.05s infinite;
+}
+
+.animate-splash-shimmer {
+  animation: splash-shimmer 1.35s ease-in-out infinite;
+}
+
+.animate-splash-bar-sweep {
+  animation: splash-bar-sweep 1.25s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-splash-float,
+  .animate-splash-ring,
+  .animate-splash-ring-delayed,
+  .animate-splash-shimmer,
+  .animate-splash-bar-sweep {
+    animation: none;
+  }
+}
+
