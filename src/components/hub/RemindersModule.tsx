@@ -11,6 +11,7 @@ import {
   AlertTriangle,
   Globe,
   RotateCw,
+  RotateCcw,
   Check,
   Loader2,
   Smartphone,
@@ -21,7 +22,9 @@ import {
   WEEKDAY_OPTIONS,
   clearReminderFiredSlots,
   downloadReminderIcs,
+  getActiveSessionOccKey,
   getDefaultTimezone,
+  getDismissedTodayOccKey,
   getNextPushInfo,
   getNextPushLabel,
   getReminderSortTimestamp,
@@ -40,9 +43,11 @@ import {
   disableBackgroundPush,
   enableBackgroundPush,
   getPushStatusSnapshot,
+  markReminderResetDone,
   refreshPushStatus,
   sendTestBackgroundPush,
   subscribePushStatus,
+  syncRemindersToPushServer,
 } from '../../utils/pushClient';
 
 interface RemindersModuleProps {
@@ -358,6 +363,7 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
 
     if (editingId) {
       clearReminderFiredSlots(editingId);
+      markReminderResetDone(editingId);
       onUpdateReminders(
         reminders.map((r) =>
           r.id === editingId
@@ -407,6 +413,7 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
     const enabling = target ? !target.enabled : false;
     if (enabling) {
       clearReminderFiredSlots(id);
+      markReminderResetDone(id);
     }
     onUpdateReminders(
       reminders.map((r) =>
@@ -423,10 +430,27 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
 
   const dismissCurrentOccurrence = (id: string, occKey: string) => {
     const dismissed = makeDismissedKey(occKey);
-    onUpdateReminders(
-      reminders.map((r) => (r.id === id ? { ...r, lastNotifiedFor: dismissed } : r))
+    const nextReminders = reminders.map((r) =>
+      r.id === id ? { ...r, lastNotifiedFor: dismissed } : r
     );
-    showTempFeedback('Đã dừng nhắc lại cho lần này.');
+    onUpdateReminders(nextReminders);
+    if (pushSnapshot.status === 'active') {
+      void syncRemindersToPushServer(nextReminders, { force: true });
+    }
+    showTempFeedback('Đã hoàn thành hôm nay. Sẽ tự nhắc lại vào ngày tiếp theo.');
+  };
+
+  const restoreCurrentOccurrence = (id: string) => {
+    clearReminderFiredSlots(id);
+    markReminderResetDone(id);
+    const nextReminders = reminders.map((r) =>
+      r.id === id ? { ...r, lastNotifiedFor: undefined } : r
+    );
+    onUpdateReminders(nextReminders);
+    if (pushSnapshot.status === 'active') {
+      void syncRemindersToPushServer(nextReminders, { force: true, resetDoneIds: [id] });
+    }
+    showTempFeedback('Đã bật lại thông báo cho hôm nay.');
   };
 
   const softDelete = (id: string) => {
@@ -843,12 +867,14 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
               ? getNextPushLabel(nextPush, nowTick)
               : 'Chưa chọn ngày';
             const inRepeatWindow = Boolean(rem.enabled && nextPush?.kind === 'repeat');
+            const activeOccKey = getActiveSessionOccKey(rem, nowTick);
+            const dismissedTodayOccKey = getDismissedTodayOccKey(rem, nowTick);
             const isForeignTz = sched.timezone !== deviceTimezone;
 
             return (
               <div
                 key={rem.id}
-                className={`bg-white rounded-xl border p-3.5 shadow-2xs transition-opacity ${
+                className={`bg-white rounded-xl border p-3.5 shadow-2xs transition-opacity space-y-2 ${
                   !rem.enabled
                     ? 'border-slate-200/70 opacity-60'
                     : inRepeatWindow
@@ -856,102 +882,54 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
                     : 'border-slate-200'
                 }`}
               >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0 flex-1 space-y-1.5">
-                    {/* Prominent 12h Clock + Live Countdown */}
-                    <div className="flex items-baseline gap-2 flex-wrap">
-                      <span className="font-mono-num text-2xl font-extrabold tracking-tight text-slate-900 leading-none">
-                        {clockMain}
-                      </span>
-                      <span className="text-xs font-bold text-[#E85627]">{t12.period}</span>
-                      <span
-                        className={`ml-auto sm:ml-1 px-2 py-0.5 rounded-md text-[11px] font-bold font-mono-num ${
-                          !rem.enabled
-                            ? 'bg-slate-100 text-slate-500'
-                            : !nextPush
-                            ? 'bg-slate-100 text-slate-500'
-                            : nextPush.kind === 'repeat'
-                            ? 'bg-rose-100 text-rose-700'
-                            : nextPush.kind === 'pre'
-                            ? 'bg-amber-50 text-amber-800'
-                            : 'bg-[#FFF3EE] text-[#C94218]'
-                        }`}
-                      >
-                        {countdownLabel}
-                      </span>
-                    </div>
-
-                    {/* Title */}
-                    <div className="font-bold text-sm text-slate-900 break-words leading-snug">
-                      {rem.title}
-                    </div>
-
-                    {/* Weekday Strip */}
-                    <div className="flex items-center gap-1 flex-wrap pt-0.5">
-                      {WEEKDAY_OPTIONS.map((day) => {
-                        const active = sched.weekdays.includes(day.value);
-                        return (
-                          <span
-                            key={day.value}
-                            className={`w-6 h-6 inline-flex items-center justify-center rounded-md text-[10px] font-bold ${
-                              active
-                                ? 'bg-[#FFF3EE] text-[#C94218]'
-                                : 'text-slate-300 bg-slate-50'
-                            }`}
-                          >
-                            {day.short}
-                          </span>
-                        );
-                      })}
-                    </div>
-
-                    {/* Schedule Details */}
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
-                      <span className="inline-flex items-center gap-1 font-mono-num">
-                        <Globe className="w-3 h-3 text-slate-400" />
-                        {isForeignTz ? `${sched.timezone} (${offsetLabel})` : offsetLabel}
-                      </span>
-                      {sched.leadMinutes > 0 && (
-                        <span className="inline-flex items-center gap-1">
-                          <BellRing className="w-3 h-3 text-[#F79A2E]" />
-                          Báo trước {sched.leadMinutes}p
-                        </span>
-                      )}
-                      {sched.repeatAfterMinutes > 0 && (
-                        <span className="inline-flex items-center gap-1">
-                          <RotateCw className="w-3 h-3 text-[#E85627]" />
-                          Nhắc lại mỗi {sched.repeatAfterMinutes}p (tối đa 1g)
-                        </span>
-                      )}
-                    </div>
-
-                    {rem.note && (
-                      <div className="text-xs text-slate-500 break-words">{rem.note}</div>
-                    )}
-
-                    {inRepeatWindow && nextPush && (
-                      <div className="pt-1">
-                        <button
-                          type="button"
-                          onClick={() => dismissCurrentOccurrence(rem.id, nextPush.occKey)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer transition-colors"
-                        >
-                          <Check className="w-3.5 h-3.5" />
-                          <span>Đã xong</span>
-                        </button>
-                      </div>
-                    )}
+                {/* Row 1: Prominent 12h Clock + Top-Right Done Action & Toggle */}
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-baseline gap-1.5 min-w-0 shrink-0">
+                    <span className="font-mono-num text-2xl font-extrabold tracking-tight text-slate-900 leading-none">
+                      {clockMain}
+                    </span>
+                    <span className="text-xs font-bold text-[#E85627]">{t12.period}</span>
                   </div>
 
-                  {/* Controls */}
-                  <div className="flex flex-col items-end gap-2.5 shrink-0">
+                  <div className="flex items-center gap-2 shrink-0">
+                    {activeOccKey ? (
+                      <button
+                        type="button"
+                        onClick={() => dismissCurrentOccurrence(rem.id, activeOccKey)}
+                        className={`inline-flex items-center gap-1 h-7 px-2.5 rounded-full text-[11px] font-bold whitespace-nowrap cursor-pointer transition-colors ${
+                          inRepeatWindow || nextPush?.kind === 'due'
+                            ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs'
+                            : 'bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700'
+                        }`}
+                      >
+                        <Check className="w-3.5 h-3.5 stroke-[2.5] shrink-0" />
+                        <span>Đã xong hôm nay</span>
+                      </button>
+                    ) : dismissedTodayOccKey ? (
+                      <div className="inline-flex items-center gap-1">
+                        <span className="inline-flex items-center gap-1 h-7 px-2.5 rounded-full bg-emerald-50/90 border border-emerald-200/80 text-emerald-700 text-[11px] font-bold whitespace-nowrap">
+                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                          <span>Đã xong hôm nay</span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => restoreCurrentOccurrence(rem.id)}
+                          aria-label="Hoàn tác đã xong hôm nay"
+                          title="Hoàn tác · bật lại nhắc nhở hôm nay"
+                          className="w-7 h-7 inline-flex items-center justify-center rounded-full border border-slate-200 bg-white text-slate-400 hover:text-[#E85627] hover:border-[#FAD4C5] hover:bg-[#FFF3EE] cursor-pointer transition-colors shrink-0"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ) : null}
+
                     <button
                       type="button"
                       role="switch"
                       aria-checked={rem.enabled}
                       onClick={() => toggleEnabled(rem.id)}
                       title={rem.enabled ? 'Tắt nhắc nhở' : 'Bật nhắc nhở'}
-                      className={`w-10 h-6 rounded-full p-0.5 transition-colors cursor-pointer ${
+                      className={`w-10 h-6 rounded-full p-0.5 transition-colors cursor-pointer shrink-0 ${
                         rem.enabled ? 'bg-[#E85627]' : 'bg-slate-300'
                       }`}
                     >
@@ -961,34 +939,103 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
                         }`}
                       />
                     </button>
-
-                    <div className="flex items-center gap-0.5">
-                      <button
-                        type="button"
-                        onClick={() => downloadReminderIcs(rem)}
-                        className="p-1.5 text-slate-400 hover:text-[#E85627] cursor-pointer rounded-lg hover:bg-[#FFF3EE]"
-                        title="Thêm vào Lịch thiết bị (.ics) để báo khi tắt màn hình"
-                      >
-                        <CalendarPlus className="w-4 h-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => openEdit(rem)}
-                        className="p-1.5 text-slate-400 hover:text-slate-800 cursor-pointer rounded-lg hover:bg-slate-100"
-                        title="Sửa"
-                      >
-                        <Edit3 className="w-4 h-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => softDelete(rem.id)}
-                        className="p-1.5 text-slate-400 hover:text-rose-600 cursor-pointer rounded-lg hover:bg-rose-50"
-                        title="Xóa vào Thùng rác"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
                   </div>
+                </div>
+
+                {/* Row 2: Live Countdown Badge + Action Icons aligned straight below switch */}
+                <div className="flex items-center justify-between gap-2">
+                  <span
+                    className={`px-2 py-0.5 rounded-md text-[11px] font-bold font-mono-num truncate ${
+                      !rem.enabled
+                        ? 'bg-slate-100 text-slate-500'
+                        : !nextPush
+                        ? 'bg-slate-100 text-slate-500'
+                        : nextPush.kind === 'repeat'
+                        ? 'bg-rose-100 text-rose-700'
+                        : nextPush.kind === 'pre'
+                        ? 'bg-amber-50 text-amber-800'
+                        : 'bg-[#FFF3EE] text-[#C94218]'
+                    }`}
+                  >
+                    {countdownLabel}
+                  </span>
+
+                  <div className="flex items-center gap-0.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => downloadReminderIcs(rem)}
+                      className="p-1.5 text-slate-400 hover:text-[#E85627] cursor-pointer rounded-lg hover:bg-[#FFF3EE]"
+                      title="Thêm vào Lịch thiết bị (.ics) để báo khi tắt màn hình"
+                    >
+                      <CalendarPlus className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openEdit(rem)}
+                      className="p-1.5 text-slate-400 hover:text-slate-800 cursor-pointer rounded-lg hover:bg-slate-100"
+                      title="Sửa"
+                    >
+                      <Edit3 className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => softDelete(rem.id)}
+                      className="p-1.5 text-slate-400 hover:text-rose-600 cursor-pointer rounded-lg hover:bg-rose-50"
+                      title="Xóa vào Thùng rác"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Details */}
+                <div className="space-y-1.5 pt-0.5">
+                  <div className="font-bold text-sm text-slate-900 break-words leading-snug">
+                    {rem.title}
+                  </div>
+
+                  {/* Weekday Strip */}
+                  <div className="flex items-center gap-1 flex-wrap">
+                    {WEEKDAY_OPTIONS.map((day) => {
+                      const active = sched.weekdays.includes(day.value);
+                      return (
+                        <span
+                          key={day.value}
+                          className={`w-6 h-6 inline-flex items-center justify-center rounded-md text-[10px] font-bold ${
+                            active
+                              ? 'bg-[#FFF3EE] text-[#C94218]'
+                              : 'text-slate-300 bg-slate-50'
+                          }`}
+                        >
+                          {day.short}
+                        </span>
+                      );
+                    })}
+                  </div>
+
+                  {/* Schedule Details */}
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
+                    <span className="inline-flex items-center gap-1 font-mono-num">
+                      <Globe className="w-3 h-3 text-slate-400" />
+                      {isForeignTz ? `${sched.timezone} (${offsetLabel})` : offsetLabel}
+                    </span>
+                    {sched.leadMinutes > 0 && (
+                      <span className="inline-flex items-center gap-1">
+                        <BellRing className="w-3 h-3 text-[#F79A2E]" />
+                        Báo trước {sched.leadMinutes}p
+                      </span>
+                    )}
+                    {sched.repeatAfterMinutes > 0 && (
+                      <span className="inline-flex items-center gap-1">
+                        <RotateCw className="w-3 h-3 text-[#E85627]" />
+                        Nhắc lại mỗi {sched.repeatAfterMinutes}p (tối đa 1g)
+                      </span>
+                    )}
+                  </div>
+
+                  {rem.note && (
+                    <div className="text-xs text-slate-500 break-words">{rem.note}</div>
+                  )}
                 </div>
               </div>
             );

@@ -328,6 +328,44 @@ export function makeDismissedKey(occKey: string): string {
   return `done:${occKey}`.slice(0, 40);
 }
 
+export function getActiveSessionOccKey(rem: ReminderItem, nowMs = Date.now()): string | null {
+  if (rem.deletedAt || !rem.enabled) return null;
+  const sched = normalizeReminderSchedule(rem);
+  if (sched.weekdays.length === 0) return null;
+
+  const nowParts = getZonedParts(nowMs, sched.timezone);
+  const todayPrefix = `${nowParts.year}-${String(nowParts.month).padStart(2, '0')}-${String(
+    nowParts.day
+  ).padStart(2, '0')}@`;
+
+  const occurrences = getReminderOccurrences(sched, nowMs, 1, 2);
+  const leadMs = sched.leadMinutes * 60_000;
+  const repeatMs = sched.repeatAfterMinutes * 60_000;
+  const endWindowMs = repeatMs > 0 ? MAX_REPEAT_WINDOW_MS : DUE_GRACE_MS;
+
+  for (const occ of occurrences) {
+    if (isOccurrenceDismissed(rem, occ.occKey)) continue;
+    const endMs = occ.scheduledMs + endWindowMs;
+    const isToday = occ.occKey.startsWith(todayPrefix);
+    if ((isToday && nowMs <= endMs) || (nowMs >= occ.scheduledMs - leadMs && nowMs <= endMs)) {
+      return occ.occKey;
+    }
+  }
+  return null;
+}
+
+export function getDismissedTodayOccKey(rem: ReminderItem, nowMs = Date.now()): string | null {
+  if (rem.deletedAt || !rem.enabled) return null;
+  if (!rem.lastNotifiedFor || !rem.lastNotifiedFor.startsWith('done:')) return null;
+  const sched = normalizeReminderSchedule(rem);
+  const nowParts = getZonedParts(nowMs, sched.timezone);
+  const todayPrefix = `${nowParts.year}-${String(nowParts.month).padStart(2, '0')}-${String(
+    nowParts.day
+  ).padStart(2, '0')}@`;
+  const doneOcc = rem.lastNotifiedFor.slice(5);
+  return doneOcc.startsWith(todayPrefix) ? doneOcc : null;
+}
+
 export interface NextPushInfo {
   targetMs: number;
   scheduledMs: number;
@@ -458,6 +496,59 @@ function markSlotFired(slotKey: string, map: Record<string, number>, nowMs: numb
 }
 
 const PUSH_FIRED_CACHE = 'qltc-push-fired-v1';
+const PUSH_ACK_CACHE = 'qltc-push-ack-v1';
+
+export interface AckedOccurrence {
+  reminderId: string;
+  occKey: string;
+}
+
+export async function syncAckedOccurrencesFromSwCache(
+  nowMs = Date.now()
+): Promise<AckedOccurrence[]> {
+  if (typeof window === 'undefined' || !('caches' in window)) return [];
+  const results: AckedOccurrence[] = [];
+  try {
+    const cache = await window.caches.open(PUSH_ACK_CACHE);
+    const requests = await cache.keys();
+    if (requests.length === 0) return [];
+
+    for (const req of requests) {
+      const idx = req.url.indexOf('/_push_ack/');
+      if (idx === -1) continue;
+      const tail = req.url.slice(idx + '/_push_ack/'.length);
+      const slashIdx = tail.indexOf('/');
+      if (slashIdx === -1) {
+        await cache.delete(req);
+        continue;
+      }
+
+      let reminderId = '';
+      let occKey = '';
+      try {
+        reminderId = decodeURIComponent(tail.slice(0, slashIdx));
+        occKey = decodeURIComponent(tail.slice(slashIdx + 1));
+      } catch {
+        await cache.delete(req);
+        continue;
+      }
+
+      const res = await cache.match(req);
+      const tsText = res ? await res.text() : '';
+      const ts = parseInt(tsText, 10);
+      const validTs = Number.isFinite(ts) ? ts : nowMs;
+
+      await cache.delete(req);
+      if (nowMs - validTs >= FIRED_TTL_MS) continue;
+      if (reminderId && /^\d{4}-\d{2}-\d{2}@\d{2}:\d{2}$/.test(occKey)) {
+        results.push({ reminderId, occKey });
+      }
+    }
+  } catch {
+    // Ignore cache access errors
+  }
+  return results;
+}
 
 export function markReminderSlotFired(slotKey: string, nowMs = Date.now()): void {
   if (!slotKey) return;
@@ -707,7 +798,8 @@ export async function requestDeviceNotificationPermission(): Promise<
 export async function sendLockScreenNotification(
   title: string,
   body: string,
-  tag?: string
+  tag?: string,
+  meta?: { reminderId?: string; occKey?: string }
 ): Promise<boolean> {
   if (typeof window === 'undefined' || !('Notification' in window)) {
     return false;
@@ -716,6 +808,8 @@ export async function sendLockScreenNotification(
     return false;
   }
 
+  const reminderId = meta?.reminderId || '';
+  const occKey = meta?.occKey || '';
   const options = {
     body,
     icon: '/pwa-192x192.png',
@@ -724,7 +818,14 @@ export async function sendLockScreenNotification(
     renotify: false,
     requireInteraction: true,
     vibrate: [200, 100, 200],
-    data: { url: '/' },
+    data: {
+      url: '/',
+      ...(reminderId ? { reminderId } : {}),
+      ...(occKey ? { occKey } : {}),
+    },
+    ...(reminderId && occKey
+      ? { actions: [{ action: 'done', title: 'Đã xong hôm nay' }] }
+      : {}),
   } as NotificationOptions;
 
   if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {

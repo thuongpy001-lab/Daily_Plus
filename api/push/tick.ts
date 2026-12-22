@@ -92,6 +92,8 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
             body: note.body,
             tag: note.tag,
             url: '/',
+            reminderId: note.reminderId,
+            occKey: note.occKey,
           },
           req
         );

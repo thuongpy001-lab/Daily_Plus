@@ -33,10 +33,13 @@ import {
 } from './utils/budgetStorage';
 import { safeGetLocalStorage, safeSetLocalStorage } from './utils/imageUtils';
 import {
+  AckedOccurrence,
   collectDueReminderNotifications,
   getNextPushInfo,
+  makeDismissedKey,
   markReminderSlotFired,
   sendLockScreenNotification,
+  syncAckedOccurrencesFromSwCache,
   syncFiredTagsFromSwCache,
 } from './utils/reminders';
 import {
@@ -248,6 +251,7 @@ export default function App() {
   const [authReady, setAuthReady] = useState<boolean>(
     () => typeof window !== 'undefined' && window.location.protocol === 'file:'
   );
+  const [splashDone, setSplashDone] = useState(false);
   const [isGuest, setIsGuest] = useState<boolean>(() => {
     if (typeof window !== 'undefined' && window.location.protocol === 'file:') return true;
     return safeGetLocalStorage(STORAGE_KEYS.GUEST_MODE) === '1';
@@ -784,24 +788,62 @@ export default function App() {
     });
   }, []);
 
-  // Background Web Push status + SW fired-tag sync + automatic schedule upload
+  const applyAckedOccurrences = useCallback(
+    (acks: AckedOccurrence[]) => {
+      if (!acks || acks.length === 0) return;
+      const bestById = new Map<string, string>();
+      for (const ack of acks) {
+        if (!ack.reminderId || !ack.occKey) continue;
+        const prevOcc = bestById.get(ack.reminderId);
+        if (!prevOcc || ack.occKey > prevOcc) {
+          bestById.set(ack.reminderId, ack.occKey);
+        }
+      }
+      if (bestById.size === 0) return;
+
+      updateHubData((prev) => {
+        let changed = false;
+        const nextReminders = prev.reminders.map((rem) => {
+          const ackOcc = bestById.get(rem.id);
+          if (!ackOcc) return rem;
+          const curOcc =
+            rem.lastNotifiedFor && rem.lastNotifiedFor.startsWith('done:')
+              ? rem.lastNotifiedFor.slice(5)
+              : '';
+          if (curOcc && curOcc >= ackOcc) return rem;
+          changed = true;
+          return { ...rem, lastNotifiedFor: makeDismissedKey(ackOcc) };
+        });
+        return changed ? { ...prev, reminders: nextReminders } : prev;
+      });
+    },
+    [updateHubData]
+  );
+
+  // Background Web Push status + SW fired/ack sync + automatic schedule upload
   useEffect(() => {
     if (!authUser && !isGuest) return;
 
-    void refreshPushStatus().then((snap) => {
-      if (snap.status === 'active') {
-        void syncRemindersToPushServer(remindersRef.current);
-      }
+    void syncAckedOccurrencesFromSwCache().then((acks) => {
+      if (acks.length > 0) applyAckedOccurrences(acks);
+      void refreshPushStatus().then((snap) => {
+        if (snap.status === 'active') {
+          void syncRemindersToPushServer(remindersRef.current);
+        }
+      });
     });
 
     const handlePushMessage = (data: unknown) => {
-      if (
-        data &&
-        typeof data === 'object' &&
-        (data as { type?: unknown }).type === 'PUSH_FIRED' &&
-        typeof (data as { tag?: unknown }).tag === 'string'
+      if (!data || typeof data !== 'object') return;
+      const msg = data as { type?: unknown; tag?: unknown; reminderId?: unknown; occKey?: unknown };
+      if (msg.type === 'PUSH_FIRED' && typeof msg.tag === 'string') {
+        markReminderSlotFired(msg.tag);
+      } else if (
+        msg.type === 'PUSH_ACK' &&
+        typeof msg.reminderId === 'string' &&
+        typeof msg.occKey === 'string'
       ) {
-        markReminderSlotFired((data as { tag: string }).tag);
+        applyAckedOccurrences([{ reminderId: msg.reminderId, occKey: msg.occKey }]);
       }
     };
 
@@ -821,10 +863,13 @@ export default function App() {
     }
 
     const onOnline = () => {
-      void refreshPushStatus().then((snap) => {
-        if (snap.status === 'active') {
-          void syncRemindersToPushServer(remindersRef.current);
-        }
+      void syncAckedOccurrencesFromSwCache().then((acks) => {
+        if (acks.length > 0) applyAckedOccurrences(acks);
+        void refreshPushStatus().then((snap) => {
+          if (snap.status === 'active') {
+            void syncRemindersToPushServer(remindersRef.current);
+          }
+        });
       });
     };
     window.addEventListener('online', onOnline);
@@ -838,7 +883,7 @@ export default function App() {
       }
       window.removeEventListener('online', onOnline);
     };
-  }, [authUser, isGuest]);
+  }, [applyAckedOccurrences, authUser, isGuest]);
 
   useEffect(() => {
     if (!authUser && !isGuest) return;
@@ -865,8 +910,15 @@ export default function App() {
       if (disposed || checking) return;
       checking = true;
       try {
-        await syncFiredTagsFromSwCache();
+        const [, acks] = await Promise.all([
+          syncFiredTagsFromSwCache(),
+          syncAckedOccurrencesFromSwCache(),
+        ]);
         if (disposed) return;
+        if (acks.length > 0) {
+          applyAckedOccurrences(acks);
+          return;
+        }
         const current = remindersRef.current;
         if (!current || current.length === 0) return;
 
@@ -876,7 +928,10 @@ export default function App() {
           getFallbackGraceMs()
         );
         for (const item of dueList) {
-          void sendLockScreenNotification(item.title, item.body, item.tag);
+          void sendLockScreenNotification(item.title, item.body, item.tag, {
+            reminderId: item.reminderId,
+            occKey: item.occKey,
+          });
         }
       } finally {
         checking = false;
@@ -946,7 +1001,7 @@ export default function App() {
       window.removeEventListener('online', checkAndRearm);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [authUser, hubData.reminders, isGuest]);
+  }, [applyAckedOccurrences, authUser, hubData.reminders, isGuest]);
 
   const handleUpdateSettings = (newSettings: AppSettings) => {
     setSettings(newSettings);
@@ -1082,33 +1137,26 @@ export default function App() {
     }
   };
 
-  // Animated splash while Firebase restores persisted session
-  if (!authReady) {
-    return <PreLoginSplash />;
-  }
-
-  // First-open login gate (skipped automatically once logged in or in guest mode)
-  if (!authUser && !isGuest) {
-    return (
-      <LoginScreen
-        loginBgUrl={loginBgUrl}
-        onChangeLoginBg={handleChangeLoginBg}
-        onGoogleSignIn={handleGoogleSignIn}
-        onEnterGuest={handleEnterGuest}
-        isSigningIn={isSigningIn}
-        errorMessage={authError}
-        errorKind={authErrorKind}
-        isRecheckingDomain={isRecheckingDomain}
-        onRecheckDomain={handleRecheckDomain}
-      />
-    );
-  }
-
   const effectiveDisplayName = displayName || authUser?.displayName || 'Người dùng';
 
   return (
-    <div className="min-h-screen bg-[#FAF8F5] text-slate-800 flex flex-col antialiased">
-      {/* Top Navigation Header */}
+    <>
+      {authReady && (
+        !authUser && !isGuest ? (
+          <LoginScreen
+            loginBgUrl={loginBgUrl}
+            onChangeLoginBg={handleChangeLoginBg}
+            onGoogleSignIn={handleGoogleSignIn}
+            onEnterGuest={handleEnterGuest}
+            isSigningIn={isSigningIn}
+            errorMessage={authError}
+            errorKind={authErrorKind}
+            isRecheckingDomain={isRecheckingDomain}
+            onRecheckDomain={handleRecheckDomain}
+          />
+        ) : (
+          <div className="min-h-screen bg-[#FAF8F5] text-slate-800 flex flex-col antialiased">
+            {/* Top Navigation Header */}
       <Header
         activeTab={activeTab}
         onSelectTab={handleSelectTab}
@@ -1280,6 +1328,12 @@ export default function App() {
         activeTab={activeTab}
         onSelectTab={handleSelectTab}
       />
-    </div>
+          </div>
+        )
+      )}
+      {!splashDone && (
+        <PreLoginSplash isReady={authReady} onComplete={() => setSplashDone(true)} />
+      )}
+    </>
   );
 }

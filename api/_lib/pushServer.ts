@@ -366,7 +366,14 @@ function resolveVapidSubject(req: ApiRequest): string {
 
 export async function sendWebPushNotification(
   subscription: ValidatedPushSubscription,
-  payload: { title: string; body: string; tag: string; url?: string },
+  payload: {
+    title: string;
+    body: string;
+    tag: string;
+    url?: string;
+    reminderId?: string;
+    occKey?: string;
+  },
   req: ApiRequest
 ): Promise<'ok' | 'gone' | 'error'> {
   const publicKey = getVapidPublicKey();
@@ -381,6 +388,8 @@ export async function sendWebPushNotification(
         body: payload.body.slice(0, 360),
         tag: payload.tag.slice(0, 200),
         url: '/',
+        ...(payload.reminderId ? { reminderId: payload.reminderId.slice(0, 128) } : {}),
+        ...(payload.occKey ? { occKey: payload.occKey.slice(0, 32) } : {}),
       }),
       {
         TTL: 3600,

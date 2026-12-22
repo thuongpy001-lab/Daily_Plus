@@ -99,6 +99,15 @@
   }
 }
 
+@keyframes splash-orbit {
+  0% {
+    stroke-dashoffset: 0;
+  }
+  100% {
+    stroke-dashoffset: -100;
+  }
+}
+
 .animate-splash-float {
   animation: splash-float 2.4s ease-in-out infinite;
 }
@@ -119,12 +128,17 @@
   animation: splash-bar-sweep 1.25s ease-in-out infinite;
 }
 
+.animate-splash-orbit {
+  animation: splash-orbit 1.45s linear infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-splash-float,
   .animate-splash-ring,
   .animate-splash-ring-delayed,
   .animate-splash-shimmer,
-  .animate-splash-bar-sweep {
+  .animate-splash-bar-sweep,
+  .animate-splash-orbit {
     animation: none;
   }
 }

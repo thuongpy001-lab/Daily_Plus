@@ -14,7 +14,22 @@ import {
   timingSafeStringEqual,
   validatePushSubscription,
 } from '../_lib/pushServer.js';
-import { mergeFiredMapOnSync, sanitizeReminders } from '../_lib/schedule.js';
+import {
+  mergeFiredMapOnSync,
+  reminderScheduleFingerprint,
+  sanitizeReminders,
+} from '../_lib/schedule.js';
+
+const VALID_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
+
+function isRecentDoneKey(doneValue: string, nowMs: number): boolean {
+  if (!doneValue.startsWith('done:')) return false;
+  const datePart = doneValue.slice(5, 15);
+  const parsed = Date.parse(`${datePart}T12:00:00Z`);
+  if (!Number.isFinite(parsed)) return false;
+  const diff = nowMs - parsed;
+  return diff >= -36 * 60 * 60 * 1000 && diff <= 48 * 60 * 60 * 1000;
+}
 
 export default async function handler(req: ApiRequest, res: ApiResponse): Promise<void> {
   if (req.method !== 'POST') {
@@ -50,9 +65,20 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
     return;
   }
 
+  const resetDoneSet = new Set<string>();
+  if (Array.isArray(body.resetDoneIds)) {
+    for (const rawId of body.resetDoneIds) {
+      if (resetDoneSet.size >= 50) break;
+      if (typeof rawId === 'string') {
+        const trimmed = rawId.trim();
+        if (VALID_ID_RE.test(trimmed)) resetDoneSet.add(trimmed);
+      }
+    }
+  }
+
   const deviceId = computeDeviceId(subscription.endpoint);
   const authHash = computeAuthHash(subscription);
-  const nextReminders = sanitizeReminders(body.reminders);
+  const rawNextReminders = sanitizeReminders(body.reminders);
   const nowMs = Date.now();
 
   try {
@@ -72,12 +98,45 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
       }
     }
 
+    const existingById = new Map((existing ? existing.reminders : []).map((r) => [r.id, r]));
+    const nextReminders = rawNextReminders.map((nextRem) => {
+      if (resetDoneSet.has(nextRem.id)) {
+        return { ...nextRem, lastNotifiedFor: undefined };
+      }
+      const prevRem = existingById.get(nextRem.id);
+      if (
+        !prevRem ||
+        !prevRem.lastNotifiedFor ||
+        reminderScheduleFingerprint(prevRem) !== reminderScheduleFingerprint(nextRem) ||
+        !isRecentDoneKey(prevRem.lastNotifiedFor, nowMs)
+      ) {
+        return nextRem;
+      }
+      const prevOcc = prevRem.lastNotifiedFor.slice(5);
+      const nextOcc =
+        nextRem.lastNotifiedFor && nextRem.lastNotifiedFor.startsWith('done:')
+          ? nextRem.lastNotifiedFor.slice(5)
+          : '';
+      if (!nextOcc || prevOcc > nextOcc) {
+        return { ...nextRem, lastNotifiedFor: prevRem.lastNotifiedFor };
+      }
+      return nextRem;
+    });
+
     const fired = mergeFiredMapOnSync(
       existing ? existing.reminders : [],
       nextReminders,
       existing ? existing.fired : {},
       nowMs
     );
+    if (resetDoneSet.size > 0) {
+      for (const key of Object.keys(fired)) {
+        const remId = key.split(':')[1];
+        if (remId && resetDoneSet.has(remId)) {
+          delete fired[key];
+        }
+      }
+    }
 
     const record = {
       subscription,

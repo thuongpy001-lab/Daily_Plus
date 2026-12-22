@@ -28,7 +28,15 @@ let cachedSnapshot: PushStatusSnapshot = {
   publicKey: null,
 };
 let lastSyncedKey = '';
+const pendingResetDoneIds = new Set<string>();
 const listeners = new Set<(snapshot: PushStatusSnapshot) => void>();
+
+export function markReminderResetDone(reminderId: string): void {
+  if (reminderId) {
+    pendingResetDoneIds.add(reminderId);
+    lastSyncedKey = '';
+  }
+}
 
 function emitSnapshot(next: PushStatusSnapshot): void {
   const changed =
@@ -217,7 +225,7 @@ function buildSyncPayload(reminders: ReminderItem[]) {
 
 export async function syncRemindersToPushServer(
   reminders: ReminderItem[],
-  options?: { force?: boolean; subscription?: PushSubscription | null }
+  options?: { force?: boolean; subscription?: PushSubscription | null; resetDoneIds?: string[] }
 ): Promise<boolean> {
   if (!isWebPushSupported() || Notification.permission !== 'granted') return false;
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
@@ -230,9 +238,11 @@ export async function syncRemindersToPushServer(
   if (!sub) return false;
 
   const payload = buildSyncPayload(reminders);
+  const resetIdsSet = new Set<string>([...pendingResetDoneIds, ...(options?.resetDoneIds || [])]);
+  const resetDoneIds = Array.from(resetIdsSet).slice(0, 50);
   const subJson = sub.toJSON();
-  const syncKey = JSON.stringify({ endpoint: subJson.endpoint, payload });
-  if (!options?.force && syncKey === lastSyncedKey) {
+  const syncKey = JSON.stringify({ endpoint: subJson.endpoint, payload, resetDoneIds });
+  if (!options?.force && resetDoneIds.length === 0 && syncKey === lastSyncedKey) {
     return true;
   }
 
@@ -241,10 +251,17 @@ export async function syncRemindersToPushServer(
       method: 'POST',
       cache: 'no-store',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ subscription: subJson, reminders: payload }),
+      body: JSON.stringify({
+        subscription: subJson,
+        reminders: payload,
+        ...(resetDoneIds.length > 0 ? { resetDoneIds } : {}),
+      }),
     });
     if (!res.ok) return false;
-    lastSyncedKey = syncKey;
+    for (const id of resetDoneIds) {
+      pendingResetDoneIds.delete(id);
+    }
+    lastSyncedKey = JSON.stringify({ endpoint: subJson.endpoint, payload, resetDoneIds: [] });
     if (cachedSnapshot.status !== 'active') {
       emitSnapshot({ status: 'active', configured: true, publicKey: config.publicKey });
     }
