@@ -9,6 +9,7 @@ import { onAuthStateChanged, User } from 'firebase/auth';
 import { AlertTriangle, X } from 'lucide-react';
 import { Header, ActiveTab } from './components/Header';
 import { BottomNav } from './components/BottomNav';
+import { FloatingCalculator } from './components/CalculatorPopup';
 import { AllocateTab } from './components/AllocateTab';
 import { HistoryTab } from './components/HistoryTab';
 import { BudgetTab } from './components/BudgetTab';
@@ -1408,6 +1409,11 @@ export default function App() {
           )}
         </AnimatePresence>
       </main>
+
+      {/* Quick floating calculator button (Chia quỹ & Ngân sách only) */}
+      <FloatingCalculator
+        visible={(activeTab === 'allocate' && !isHistoryExpandedView) || activeTab === 'budget'}
+      />
 
       {/* iPhone-style Floating Flybutton Dock */}
       <BottomNav
