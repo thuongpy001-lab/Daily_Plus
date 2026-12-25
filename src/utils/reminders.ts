@@ -503,6 +503,67 @@ export interface AckedOccurrence {
   occKey: string;
 }
 
+const OCC_KEY_FORMAT_RE = /^\d{4}-\d{2}-\d{2}@\d{2}:\d{2}$/;
+
+export function parseReminderFromTag(tag: string | undefined | null): AckedOccurrence | null {
+  if (typeof tag !== 'string') return null;
+  const match = tag.match(/^(?:pre|due|rep):([^:]+):(\d{4}-\d{2}-\d{2}@\d{2}:\d{2})(?::\d+)?$/);
+  if (!match) return null;
+  return { reminderId: match[1], occKey: match[2] };
+}
+
+export function consumeAckFromUrlParams(): AckedOccurrence | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const url = new URL(window.location.href);
+    const reminderId = (url.searchParams.get('ackRem') || '').trim();
+    const occKey = (url.searchParams.get('ackOcc') || '').trim();
+    if (!url.searchParams.has('ackRem') && !url.searchParams.has('ackOcc')) {
+      return null;
+    }
+    url.searchParams.delete('ackRem');
+    url.searchParams.delete('ackOcc');
+    const cleanUrl = `${url.pathname}${url.search}${url.hash}`;
+    window.history.replaceState(window.history.state, '', cleanUrl || '/');
+    if (reminderId && OCC_KEY_FORMAT_RE.test(occKey)) {
+      return { reminderId, occKey };
+    }
+  } catch {
+    // Ignore URL parsing errors
+  }
+  return null;
+}
+
+export async function closeReminderNotifications(
+  reminderId: string,
+  occKey: string
+): Promise<void> {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+  if (!reminderId || !occKey) return;
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    if (!reg || typeof reg.getNotifications !== 'function') return;
+    const list = await reg.getNotifications();
+    for (const n of list) {
+      const data = (n.data || {}) as { reminderId?: unknown; occKey?: unknown };
+      let nRem = typeof data.reminderId === 'string' ? data.reminderId : '';
+      let nOcc = typeof data.occKey === 'string' ? data.occKey : '';
+      if (!nRem || !nOcc) {
+        const parsed = parseReminderFromTag(n.tag);
+        if (parsed) {
+          nRem = nRem || parsed.reminderId;
+          nOcc = nOcc || parsed.occKey;
+        }
+      }
+      if (nRem === reminderId && nOcc === occKey) {
+        n.close();
+      }
+    }
+  } catch {
+    // Ignore
+  }
+}
+
 export async function syncAckedOccurrencesFromSwCache(
   nowMs = Date.now()
 ): Promise<AckedOccurrence[]> {
@@ -540,7 +601,7 @@ export async function syncAckedOccurrencesFromSwCache(
 
       await cache.delete(req);
       if (nowMs - validTs >= FIRED_TTL_MS) continue;
-      if (reminderId && /^\d{4}-\d{2}-\d{2}@\d{2}:\d{2}$/.test(occKey)) {
+      if (reminderId && OCC_KEY_FORMAT_RE.test(occKey)) {
         results.push({ reminderId, occKey });
       }
     }
@@ -844,7 +905,20 @@ export async function sendLockScreenNotification(
   }
 
   try {
-    new Notification(title, options);
+    const notif = new Notification(title, options);
+    if (reminderId && occKey) {
+      notif.onclick = () => {
+        notif.close();
+        try {
+          window.focus();
+        } catch {
+          // Ignore
+        }
+        window.dispatchEvent(
+          new CustomEvent('qltc:notif_ack', { detail: { reminderId, occKey } })
+        );
+      };
+    }
     return true;
   } catch {
     return false;

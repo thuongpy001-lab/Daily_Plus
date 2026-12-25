@@ -111,11 +111,31 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
         writes.push(['HDEL', DEVICES_HASH_KEY, deviceId]);
         removed += 1;
       } else if (dirty) {
+        let baseRecord = record;
+        let nextFired = fired;
+        try {
+          const latestRaw = await redisCommand<string | null>(['HGET', DEVICES_HASH_KEY, deviceId]);
+          const latest = parseDeviceRecord(latestRaw);
+          if (latest && latest.updatedAt !== record.updatedAt) {
+            baseRecord = latest;
+            const mergedFired: Record<string, number> = { ...latest.fired };
+            const validIds = new Set(latest.reminders.map((r) => r.id));
+            for (const [tag, ts] of Object.entries(fired)) {
+              const remId = tag.split(':')[1];
+              if (remId && validIds.has(remId) && !Object.prototype.hasOwnProperty.call(mergedFired, tag)) {
+                mergedFired[tag] = ts;
+              }
+            }
+            nextFired = mergedFired;
+          }
+        } catch {
+          // Fall back to snapshot if re-read fails transiently
+        }
         writes.push([
           'HSET',
           DEVICES_HASH_KEY,
           deviceId,
-          JSON.stringify({ ...record, fired }),
+          JSON.stringify({ ...baseRecord, fired: nextFired }),
         ]);
       }
     }

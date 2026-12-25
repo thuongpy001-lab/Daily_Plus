@@ -18,7 +18,7 @@ import { LoginScreen } from './components/LoginScreen';
 import { PreLoginSplash } from './components/PreLoginSplash';
 import { AuthErrorKind } from './components/AuthErrorNotice';
 import { AppSettings, AllocationRecord, BudgetSession, FundRule } from './types';
-import { HubData } from './types/hub';
+import { HubData, ReminderItem } from './types/hub';
 import { APP_LOGO_URL, DEFAULT_SETTINGS, STORAGE_KEYS } from './constants';
 import {
   DEFAULT_HUB_DATA,
@@ -34,7 +34,9 @@ import {
 import { safeGetLocalStorage, safeSetLocalStorage } from './utils/imageUtils';
 import {
   AckedOccurrence,
+  closeReminderNotifications,
   collectDueReminderNotifications,
+  consumeAckFromUrlParams,
   getNextPushInfo,
   makeDismissedKey,
   markReminderSlotFired,
@@ -190,6 +192,33 @@ function mergeRemoteAndLocal<T extends { id: string }>(remote: T[], local: T[]):
   return Array.from(byId.values());
 }
 
+function mergePendingAcks(
+  items: ReminderItem[],
+  pendingMap: Map<string, { occKey: string; at: number }>
+): ReminderItem[] {
+  if (pendingMap.size === 0) return items;
+  const now = Date.now();
+  const TTL_MS = 2 * 60_000;
+  for (const [id, entry] of Array.from(pendingMap.entries())) {
+    if (now - entry.at > TTL_MS) pendingMap.delete(id);
+  }
+  if (pendingMap.size === 0) return items;
+
+  return items.map((rem) => {
+    const pending = pendingMap.get(rem.id);
+    if (!pending) return rem;
+    const remoteOcc =
+      rem.lastNotifiedFor && rem.lastNotifiedFor.startsWith('done:')
+        ? rem.lastNotifiedFor.slice(5)
+        : '';
+    if (remoteOcc && remoteOcc >= pending.occKey) {
+      pendingMap.delete(rem.id);
+      return rem;
+    }
+    return { ...rem, lastNotifiedFor: makeDismissedKey(pending.occKey) };
+  });
+}
+
 function sortRecords(list: AllocationRecord[]): AllocationRecord[] {
   return [...list].sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''));
 }
@@ -298,6 +327,7 @@ export default function App() {
   authUserRef.current = authUser;
   const remindersRef = useRef(hubData.reminders);
   remindersRef.current = hubData.reminders;
+  const pendingLocalAcksRef = useRef<Map<string, { occKey: string; at: number }>>(new Map());
 
   // Echo-write prevention & debounce tracking
   const syncReadyUidRef = useRef<string | null>(null);
@@ -515,7 +545,10 @@ export default function App() {
             mergeRemoteAndLocal(eventsRes.items, hubDataRef.current.events)
           ),
           reminders: sortByCreatedDesc(
-            mergeRemoteAndLocal(remindersRes.items, hubDataRef.current.reminders)
+            mergePendingAcks(
+              mergeRemoteAndLocal(remindersRes.items, hubDataRef.current.reminders),
+              pendingLocalAcksRef.current
+            )
           ),
           docs: sortByCreatedDesc(mergeRemoteAndLocal(docsRes.items, hubDataRef.current.docs)),
         };
@@ -615,7 +648,9 @@ export default function App() {
             (items, nextMap) => {
               if (cancelled || mapsEqual(syncedMapsRef.current.reminders, nextMap)) return;
               syncedMapsRef.current.reminders = nextMap;
-              const sorted = sortByCreatedDesc(items);
+              const sorted = sortByCreatedDesc(
+                mergePendingAcks(items, pendingLocalAcksRef.current)
+              );
               setHubData((prev) => {
                 const next = { ...prev, reminders: sorted };
                 saveHubData(next);
@@ -792,18 +827,24 @@ export default function App() {
     (acks: AckedOccurrence[]) => {
       if (!acks || acks.length === 0) return;
       const bestById = new Map<string, string>();
+      const now = Date.now();
       for (const ack of acks) {
         if (!ack.reminderId || !ack.occKey) continue;
         const prevOcc = bestById.get(ack.reminderId);
         if (!prevOcc || ack.occKey > prevOcc) {
           bestById.set(ack.reminderId, ack.occKey);
         }
+        const existingPending = pendingLocalAcksRef.current.get(ack.reminderId);
+        if (!existingPending || ack.occKey >= existingPending.occKey) {
+          pendingLocalAcksRef.current.set(ack.reminderId, { occKey: ack.occKey, at: now });
+        }
+        void closeReminderNotifications(ack.reminderId, ack.occKey);
       }
       if (bestById.size === 0) return;
 
-      updateHubData((prev) => {
+      const applyToList = (list: ReminderItem[]) => {
         let changed = false;
-        const nextReminders = prev.reminders.map((rem) => {
+        const nextReminders = list.map((rem) => {
           const ackOcc = bestById.get(rem.id);
           if (!ackOcc) return rem;
           const curOcc =
@@ -814,11 +855,56 @@ export default function App() {
           changed = true;
           return { ...rem, lastNotifiedFor: makeDismissedKey(ackOcc) };
         });
-        return changed ? { ...prev, reminders: nextReminders } : prev;
+        return { changed, nextReminders };
+      };
+
+      const syncSnapshot = applyToList(remindersRef.current);
+      updateHubData((prev) => {
+        const res = applyToList(prev.reminders);
+        return res.changed ? { ...prev, reminders: res.nextReminders } : prev;
       });
+
+      // Immediately push done state to background push server without waiting for debounce
+      if (syncSnapshot.changed) {
+        void syncRemindersToPushServer(syncSnapshot.nextReminders, { force: true });
+      }
     },
     [updateHubData]
   );
+
+  // Immediately capture cold-start notification tap acks (URL query param + SW cache) before auth/Firestore finishes
+  useEffect(() => {
+    const urlAck = consumeAckFromUrlParams();
+    if (urlAck) {
+      applyAckedOccurrences([urlAck]);
+    }
+    void syncAckedOccurrencesFromSwCache().then((acks) => {
+      if (acks.length > 0) applyAckedOccurrences(acks);
+    });
+
+    const onNotifAck = (event: Event) => {
+      const detail = (event as CustomEvent<{ reminderId?: unknown; occKey?: unknown }>).detail;
+      if (
+        detail &&
+        typeof detail.reminderId === 'string' &&
+        typeof detail.occKey === 'string'
+      ) {
+        applyAckedOccurrences([{ reminderId: detail.reminderId, occKey: detail.occKey }]);
+      }
+    };
+    const onNotifReset = (event: Event) => {
+      const detail = (event as CustomEvent<{ reminderId?: unknown }>).detail;
+      if (detail && typeof detail.reminderId === 'string') {
+        pendingLocalAcksRef.current.delete(detail.reminderId);
+      }
+    };
+    window.addEventListener('qltc:notif_ack', onNotifAck);
+    window.addEventListener('qltc:notif_reset', onNotifReset);
+    return () => {
+      window.removeEventListener('qltc:notif_ack', onNotifAck);
+      window.removeEventListener('qltc:notif_reset', onNotifReset);
+    };
+  }, [applyAckedOccurrences]);
 
   // Background Web Push status + SW fired/ack sync + automatic schedule upload
   useEffect(() => {

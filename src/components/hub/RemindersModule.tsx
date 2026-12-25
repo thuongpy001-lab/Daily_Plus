@@ -21,6 +21,7 @@ import {
   MAX_REPEAT_AFTER_MINUTES,
   WEEKDAY_OPTIONS,
   clearReminderFiredSlots,
+  closeReminderNotifications,
   downloadReminderIcs,
   getActiveSessionOccKey,
   getDefaultTimezone,
@@ -364,6 +365,9 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
     if (editingId) {
       clearReminderFiredSlots(editingId);
       markReminderResetDone(editingId);
+      window.dispatchEvent(
+        new CustomEvent('qltc:notif_reset', { detail: { reminderId: editingId } })
+      );
       onUpdateReminders(
         reminders.map((r) =>
           r.id === editingId
@@ -414,6 +418,7 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
     if (enabling) {
       clearReminderFiredSlots(id);
       markReminderResetDone(id);
+      window.dispatchEvent(new CustomEvent('qltc:notif_reset', { detail: { reminderId: id } }));
     }
     onUpdateReminders(
       reminders.map((r) =>
@@ -433,6 +438,10 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
     const nextReminders = reminders.map((r) =>
       r.id === id ? { ...r, lastNotifiedFor: dismissed } : r
     );
+    window.dispatchEvent(
+      new CustomEvent('qltc:notif_ack', { detail: { reminderId: id, occKey } })
+    );
+    void closeReminderNotifications(id, occKey);
     onUpdateReminders(nextReminders);
     if (pushSnapshot.status === 'active') {
       void syncRemindersToPushServer(nextReminders, { force: true });
@@ -443,6 +452,7 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
   const restoreCurrentOccurrence = (id: string) => {
     clearReminderFiredSlots(id);
     markReminderResetDone(id);
+    window.dispatchEvent(new CustomEvent('qltc:notif_reset', { detail: { reminderId: id } }));
     const nextReminders = reminders.map((r) =>
       r.id === id ? { ...r, lastNotifiedFor: undefined } : r
     );
