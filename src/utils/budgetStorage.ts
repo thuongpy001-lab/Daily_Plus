@@ -68,24 +68,28 @@ export function saveBudgetEntryImagesMap(map: Record<string, string>): boolean {
 export function attachLocalBudgetImages(sessions: BudgetSession[]): BudgetSession[] {
   const imagesMap = loadBudgetImagesMap();
   const entryImagesMap = loadBudgetEntryImagesMap();
-  return sessions.map((session) => {
-    const stored = imagesMap[session.id];
-    const entries = (session.entries || []).map((entry) => {
-      const storedEntryImg = entryImagesMap[entry.id];
-      if (storedEntryImg) {
-        return { ...entry, image: storedEntryImg };
+  return (Array.isArray(sessions) ? sessions : [])
+    .filter((session) => session && typeof session === 'object' && typeof session.id === 'string')
+    .map((session) => {
+      const stored = imagesMap[session.id];
+      const entries = (Array.isArray(session.entries) ? session.entries : [])
+        .filter((entry) => entry && typeof entry === 'object' && typeof entry.id === 'string')
+        .map((entry) => {
+          const storedEntryImg = entryImagesMap[entry.id];
+          if (storedEntryImg) {
+            return { ...entry, image: storedEntryImg };
+          }
+          return entry.image ? { ...entry } : entry;
+        });
+      if (stored && stored.length > 0) {
+        return { ...session, images: stored, entries };
       }
-      return entry.image ? { ...entry } : entry;
+      return {
+        ...session,
+        images: Array.isArray(session.images) ? session.images : [],
+        entries,
+      };
     });
-    if (stored && stored.length > 0) {
-      return { ...session, images: stored, entries };
-    }
-    return {
-      ...session,
-      images: Array.isArray(session.images) ? session.images : [],
-      entries,
-    };
-  });
 }
 
 export function persistBudgetTickets(list: BudgetSession[], preserveOtherImages = true): boolean {
@@ -191,19 +195,23 @@ export function loadInitialBudgetTickets(): BudgetSession[] {
 
   const imagesMap = loadBudgetImagesMap();
   const entryImagesMap = loadBudgetEntryImagesMap();
-  const merged = list.map((session) => {
-    const inlineImgs = Array.isArray(session.images) ? session.images : [];
-    const storedImgs = imagesMap[session.id] || [];
-    const entries = (session.entries || []).map((entry) => {
-      const img = entry.image || entryImagesMap[entry.id];
-      return img ? { ...entry, image: img } : entry;
+  const merged = list
+    .filter((session) => session && typeof session === 'object' && typeof session.id === 'string')
+    .map((session) => {
+      const inlineImgs = Array.isArray(session.images) ? session.images : [];
+      const storedImgs = imagesMap[session.id] || [];
+      const entries = (Array.isArray(session.entries) ? session.entries : [])
+        .filter((entry) => entry && typeof entry === 'object' && typeof entry.id === 'string')
+        .map((entry) => {
+          const img = entry.image || entryImagesMap[entry.id];
+          return img ? { ...entry, image: img } : entry;
+        });
+      return {
+        ...session,
+        images: inlineImgs.length > 0 ? inlineImgs : storedImgs,
+        entries,
+      };
     });
-    return {
-      ...session,
-      images: inlineImgs.length > 0 ? inlineImgs : storedImgs,
-      entries,
-    };
-  });
 
   if (hadInlineImages || migratedDraft) {
     persistBudgetTickets(merged, true);

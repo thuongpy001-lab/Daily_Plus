@@ -1,13 +1,33 @@
 import {StrictMode} from 'react';
 import {createRoot} from 'react-dom/client';
-import {registerSW} from 'virtual:pwa-register';
 import App from './App.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import './index.css';
 
 if (typeof window !== 'undefined') {
   if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
-    registerSW({ immediate: true });
+    if (import.meta.env.PROD) {
+      import('virtual:pwa-register')
+        .then(({ registerSW }) => {
+          registerSW({
+            immediate: true,
+            onRegisterError() {
+              // Never block app boot if SW registration fails (e.g. private browsing / iframe)
+            },
+          });
+        })
+        .catch(() => {});
+    } else {
+      // Remove any previously registered dev-mode SW so preview always loads fresh modules
+      navigator.serviceWorker
+        .getRegistrations()
+        .then((registrations) => {
+          for (const reg of registrations) {
+            void reg.unregister();
+          }
+        })
+        .catch(() => {});
+    }
   }
 
   // Block two-finger pinch zoom and iOS Safari gesture zoom

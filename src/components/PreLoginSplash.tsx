@@ -43,6 +43,8 @@ export const PreLoginSplash: React.FC<PreLoginSplashProps> = ({ isReady, onCompl
   };
 
   useEffect(() => {
+    timelineDoneRef.current = false;
+    finishingRef.current = false;
     schedule(() => setStageIndex(1), 520);
     schedule(() => setStageIndex(2), 1080);
     schedule(() => {

@@ -33,13 +33,31 @@ async function parseJsonSafe(resp: Response): Promise<Record<string, unknown>> {
   }
 }
 
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs = 15_000
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
 export async function fetchLarkConfig(): Promise<LarkConfigStatus> {
   try {
-    const resp = await fetch('/api/lark/config', {
-      method: 'GET',
-      cache: 'no-store',
-      headers: { Accept: 'application/json' },
-    });
+    const resp = await fetchWithTimeout(
+      '/api/lark/config',
+      {
+        method: 'GET',
+        cache: 'no-store',
+        headers: { Accept: 'application/json' },
+      },
+      8_000
+    );
     if (!resp.ok) return { configured: false, hasSheetId: false };
     const data = await parseJsonSafe(resp);
     return {
@@ -53,7 +71,7 @@ export async function fetchLarkConfig(): Promise<LarkConfigStatus> {
 
 export async function testLarkConnection(): Promise<LarkActionResult> {
   try {
-    const resp = await fetch('/api/lark/test', {
+    const resp = await fetchWithTimeout('/api/lark/test', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
     });
@@ -79,7 +97,7 @@ export async function testLarkConnection(): Promise<LarkActionResult> {
 
 export async function upsertLarkExpense(entry: LarkExpensePayload): Promise<LarkActionResult> {
   try {
-    const resp = await fetch('/api/lark/sync', {
+    const resp = await fetchWithTimeout('/api/lark/sync', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action: 'upsert', entry }),
@@ -103,7 +121,7 @@ export async function upsertLarkExpense(entry: LarkExpensePayload): Promise<Lark
 export async function deleteLarkExpenses(entryIds: string[]): Promise<LarkActionResult> {
   if (entryIds.length === 0) return { ok: true, message: '' };
   try {
-    const resp = await fetch('/api/lark/sync', {
+    const resp = await fetchWithTimeout('/api/lark/sync', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action: 'delete', entryIds }),
@@ -125,11 +143,15 @@ export async function syncAllExpensesToLark(
   entries: LarkExpensePayload[]
 ): Promise<LarkActionResult> {
   try {
-    const resp = await fetch('/api/lark/sync', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'sync_all', entries }),
-    });
+    const resp = await fetchWithTimeout(
+      '/api/lark/sync',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'sync_all', entries }),
+      },
+      25_000
+    );
     const data = await parseJsonSafe(resp);
     if (!resp.ok || !data.ok) {
       return {

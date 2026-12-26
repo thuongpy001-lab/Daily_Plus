@@ -355,17 +355,37 @@ export default function App() {
     if (typeof window !== 'undefined' && window.location.protocol === 'file:') {
       return;
     }
-    const unsub = onAuthStateChanged(auth, (user) => {
-      setAuthUser(user);
+    let settled = false;
+    const markReady = () => {
+      if (settled) return;
+      settled = true;
       setAuthReady(true);
-      if (user) {
-        setIsGuest(false);
-        safeSetLocalStorage(STORAGE_KEYS.GUEST_MODE, '');
-        setAuthError(null);
-        setAuthErrorKind(null);
+    };
+
+    // Guard against hanging IndexedDB/storage inside iframes, private browsing, or slow networks
+    const fallbackTimer = window.setTimeout(markReady, 4000);
+
+    const unsub = onAuthStateChanged(
+      auth,
+      (user) => {
+        setAuthUser(user);
+        markReady();
+        if (user) {
+          setIsGuest(false);
+          safeSetLocalStorage(STORAGE_KEYS.GUEST_MODE, '');
+          setAuthError(null);
+          setAuthErrorKind(null);
+        }
+      },
+      () => {
+        markReady();
       }
-    });
-    return () => unsub();
+    );
+
+    return () => {
+      window.clearTimeout(fallbackTimer);
+      unsub();
+    };
   }, []);
 
   // Bootstrap & subscribe to Firestore when signed in with verified Google account

@@ -52,8 +52,53 @@
           <img class="preboot-logo" src="/apple-touch-icon.png" alt="Hũ Tài Chính" />
         </div>
         <div class="preboot-track"><div class="preboot-bar"></div></div>
+        <div id="preboot-fallback" style="display:none;margin-top:18px;max-width:280px;text-align:center;font-family:Manrope,system-ui,sans-serif">
+          <div id="preboot-fallback-msg" style="font-size:12px;line-height:1.5;color:#57534e;margin-bottom:10px"></div>
+          <button id="preboot-reload-btn" type="button" style="height:36px;padding:0 16px;border:none;border-radius:10px;background:linear-gradient(90deg,#E85627,#F79A2E);color:#fff;font-size:12px;font-weight:700;cursor:pointer">Tải lại</button>
+        </div>
       </div>
     </div>
+    <script>
+      (function () {
+        var shown = false;
+        function showFallback(msg) {
+          var box = document.getElementById('preboot-fallback');
+          var text = document.getElementById('preboot-fallback-msg');
+          if (!box || !text || shown) return;
+          shown = true;
+          text.textContent = msg;
+          box.style.display = 'block';
+          var btn = document.getElementById('preboot-reload-btn');
+          if (btn) btn.onclick = function () { location.reload(); };
+        }
+        var timer = setTimeout(function () {
+          if (document.getElementById('preboot-fallback')) {
+            showFallback('Tải lâu hơn bình thường. Vui lòng thử tải lại trang hoặc kiểm tra kết nối mạng.');
+          }
+        }, 10000);
+        window.addEventListener('error', function (ev) {
+          if (!document.getElementById('preboot-fallback')) return;
+          var t = ev && ev.target;
+          var isScript = t && t.tagName === 'SCRIPT';
+          var hasMsg = ev && ev.message;
+          if (!isScript && !hasMsg) return;
+          clearTimeout(timer);
+          var detail = hasMsg
+            ? String(ev.message).slice(0, 140)
+            : (t && t.src ? String(t.src).split('/').slice(-2).join('/').slice(0, 100) : 'Không tải được mã khởi động.');
+          showFallback('Lỗi khởi động: ' + detail);
+        }, true);
+        window.addEventListener('unhandledrejection', function (ev) {
+          if (!document.getElementById('preboot-fallback')) return;
+          var r = ev && ev.reason;
+          var msg = (r && r.message) ? String(r.message).slice(0, 140) : '';
+          if (msg) {
+            clearTimeout(timer);
+            showFallback('Lỗi khởi động: ' + msg);
+          }
+        });
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
