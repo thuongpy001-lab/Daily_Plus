@@ -360,13 +360,28 @@ async function writeRowRange(
   }
 }
 
+function findNextDataRow(existingRows: unknown[][]): number {
+  let lastNonEmptyIdx = 0; // index 0 = row 1 (header)
+  for (let i = 1; i < existingRows.length; i++) {
+    const row = existingRows[i];
+    if (Array.isArray(row) && row.some((cell) => String(cell ?? '').trim().length > 0)) {
+      lastNonEmptyIdx = i;
+    }
+  }
+  return lastNonEmptyIdx + 2; // 1-based row number (>= 2)
+}
+
 async function appendRows(
   config: LarkConfig,
   token: string,
   sheetId: string,
-  rows: (string | number)[][]
+  rows: (string | number)[][],
+  nextRowNumber: number
 ): Promise<void> {
   if (rows.length === 0) return;
+
+  // Match range dimensions (rows x 7 cols) to satisfy Lark Sheets v2 validation
+  const appendRange = `${sheetId}!A1:G${Math.max(1, rows.length)}`;
   const res = await fetchLarkJson(
     `${config.baseUrl}/open-apis/sheets/v2/spreadsheets/${encodeURIComponent(config.spreadsheetToken)}/values_append?insertDataOption=INSERT_ROWS`,
     {
@@ -377,16 +392,22 @@ async function appendRows(
       },
       body: JSON.stringify({
         valueRange: {
-          range: `${sheetId}!A1:G1`,
+          range: appendRange,
           values: rows,
         },
       }),
     }
   );
 
-  if (!res.ok) {
-    throw new Error(`Không thêm dòng vào Lark Sheet (${res.code}): ${res.msg}`);
+  if (res.ok) return;
+
+  // Fallback to exact-row PUT if values_append rejects range dimensions (code 90202)
+  if (res.code === 90202) {
+    await writeRowRange(config, token, sheetId, Math.max(2, nextRowNumber), rows);
+    return;
   }
+
+  throw new Error(`Không thêm dòng vào Lark Sheet (${res.code}): ${res.msg}`);
 }
 
 async function deleteSheetRow(
@@ -478,8 +499,9 @@ export async function upsertLarkExpenseServer(
     return { mode: 'updated', row: rowNumber };
   }
 
-  await appendRows(resolvedConfig, token, sheetId, [rowValues]);
-  return { mode: 'appended', row: rows.length + 1 };
+  const nextRow = findNextDataRow(rows);
+  await appendRows(resolvedConfig, token, sheetId, [rowValues], nextRow);
+  return { mode: 'appended', row: nextRow };
 }
 
 export async function deleteLarkExpenseServer(entryIds: string[]): Promise<{ deleted: number }> {
@@ -544,7 +566,8 @@ export async function batchSyncLarkExpensesServer(
   }
 
   if (toAppend.length > 0) {
-    await appendRows(resolvedConfig, token, sheetId, toAppend);
+    const nextRow = findNextDataRow(rows);
+    await appendRows(resolvedConfig, token, sheetId, toAppend, nextRow);
   }
 
   return { updated, appended: toAppend.length, sheetTitle };
