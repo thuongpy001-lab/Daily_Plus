@@ -16,6 +16,7 @@ import {
   RefreshCw,
   FileSpreadsheet,
   Info,
+  ExternalLink,
 } from 'lucide-react';
 import { BudgetEntry, BudgetSession } from '../types';
 import {
@@ -152,6 +153,7 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
 
   // Lark Sheet sync state
   const [larkConfigured, setLarkConfigured] = useState<boolean | null>(null);
+  const [larkSheetUrl, setLarkSheetUrl] = useState<string | null>(null);
   const [larkBusy, setLarkBusy] = useState(false);
   const [larkFeedback, setLarkFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [isLarkInfoOpen, setIsLarkInfoOpen] = useState(false);
@@ -174,7 +176,10 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
   useEffect(() => {
     let active = true;
     fetchLarkConfig().then((status) => {
-      if (active) setLarkConfigured(status.configured);
+      if (active) {
+        setLarkConfigured(status.configured);
+        setLarkSheetUrl(status.sheetUrl);
+      }
     });
     return () => {
       active = false;
@@ -956,14 +961,25 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
                 </span>
               </div>
 
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
                 {larkConfigured ? (
                   <>
+                    {larkSheetUrl && (
+                      <a
+                        href={larkSheetUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="h-8 px-2.5 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-[11px] font-semibold text-emerald-700 flex items-center gap-1 whitespace-nowrap"
+                      >
+                        <ExternalLink className="w-3 h-3" />
+                        <span>Mở Sheet</span>
+                      </a>
+                    )}
                     <button
                       type="button"
                       onClick={handleTestLark}
                       disabled={larkBusy}
-                      className="h-8 px-2.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-semibold text-slate-700 cursor-pointer disabled:opacity-50"
+                      className="h-8 px-2.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-semibold text-slate-700 cursor-pointer disabled:opacity-50 whitespace-nowrap"
                     >
                       Kiểm tra
                     </button>
@@ -971,7 +987,7 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
                       type="button"
                       onClick={handleSyncAllToLark}
                       disabled={larkBusy}
-                      className="h-8 px-2.5 rounded-lg bg-[#E85627] hover:bg-[#D1481C] text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                      className="h-8 px-2.5 rounded-lg bg-[#E85627] hover:bg-[#D1481C] text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50 whitespace-nowrap"
                     >
                       <RefreshCw className={`w-3 h-3 ${larkBusy ? 'animate-spin' : ''}`} />
                       <span>Đồng bộ</span>

@@ -11,6 +11,33 @@ export interface LarkExpensePayload {
 export interface LarkConfigStatus {
   configured: boolean;
   hasSheetId: boolean;
+  sheetUrl: string | null;
+}
+
+function sanitizeLarkSheetUrl(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    const host = parsed.hostname.toLowerCase();
+    const allowedHost =
+      host === 'larksuite.com' ||
+      host.endsWith('.larksuite.com') ||
+      host === 'feishu.cn' ||
+      host.endsWith('.feishu.cn');
+    if (
+      parsed.protocol === 'https:' &&
+      !parsed.username &&
+      !parsed.password &&
+      allowedHost
+    ) {
+      return parsed.toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 export interface LarkActionResult {
@@ -58,14 +85,15 @@ export async function fetchLarkConfig(): Promise<LarkConfigStatus> {
       },
       8_000
     );
-    if (!resp.ok) return { configured: false, hasSheetId: false };
+    if (!resp.ok) return { configured: false, hasSheetId: false, sheetUrl: null };
     const data = await parseJsonSafe(resp);
     return {
       configured: Boolean(data.configured),
       hasSheetId: Boolean(data.hasSheetId),
+      sheetUrl: sanitizeLarkSheetUrl(data.sheetUrl),
     };
   } catch {
-    return { configured: false, hasSheetId: false };
+    return { configured: false, hasSheetId: false, sheetUrl: null };
   }
 }
 

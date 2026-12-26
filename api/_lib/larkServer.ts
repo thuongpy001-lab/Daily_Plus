@@ -71,6 +71,42 @@ export function isLarkConfigured(): boolean {
   return Boolean(getLarkConfig());
 }
 
+export function isAllowedLarkSheetHost(hostname: string): boolean {
+  const host = hostname.trim().toLowerCase();
+  return (
+    host === 'larksuite.com' ||
+    host.endsWith('.larksuite.com') ||
+    host === 'feishu.cn' ||
+    host.endsWith('.feishu.cn')
+  );
+}
+
+export function buildLarkSheetUrl(config: LarkConfig): string | null {
+  const overrideRaw = (process.env.LARK_SHEET_URL || '').trim();
+  if (overrideRaw) {
+    try {
+      const parsed = new URL(overrideRaw);
+      if (
+        parsed.protocol === 'https:' &&
+        !parsed.username &&
+        !parsed.password &&
+        isAllowedLarkSheetHost(parsed.hostname)
+      ) {
+        return parsed.toString();
+      }
+    } catch {
+      // fall through to derived URL
+    }
+  }
+
+  const host =
+    config.baseUrl === 'https://open.feishu.cn'
+      ? 'https://www.feishu.cn'
+      : 'https://www.larksuite.com';
+  const base = `${host}/sheets/${encodeURIComponent(config.spreadsheetToken)}`;
+  return config.sheetId ? `${base}?sheet=${encodeURIComponent(config.sheetId)}` : base;
+}
+
 function sanitizeSheetText(raw: string, maxLen: number): string {
   const trimmed = raw.trim().slice(0, maxLen);
   if (!trimmed) return '';
