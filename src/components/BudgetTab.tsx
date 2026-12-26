@@ -13,6 +13,9 @@ import {
   Camera,
   ImagePlus,
   Calendar,
+  RefreshCw,
+  FileSpreadsheet,
+  Info,
 } from 'lucide-react';
 import { BudgetEntry, BudgetSession } from '../types';
 import {
@@ -25,6 +28,14 @@ import {
   loadInitialBudgetTickets,
   persistBudgetTickets,
 } from '../utils/budgetStorage';
+import {
+  type LarkExpensePayload,
+  deleteLarkExpenses,
+  fetchLarkConfig,
+  syncAllExpensesToLark,
+  testLarkConnection,
+  upsertLarkExpense,
+} from '../utils/larkClient';
 import { DateTimePickerField } from './DateTimePickerField';
 
 interface BudgetTabProps {
@@ -124,11 +135,54 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
   // Expense entry form state (inside ticket detail)
   const [entryAmountInput, setEntryAmountInput] = useState('');
   const [entryDetailInput, setEntryDetailInput] = useState('');
+  const [entryDraftImage, setEntryDraftImage] = useState<string | null>(null);
   const [entryError, setEntryError] = useState<string | null>(null);
   const entryAmountRef = useRef<HTMLInputElement | null>(null);
 
+  // Per-entry photo capture / upload / preview lightbox state
+  const entryCameraInputRef = useRef<HTMLInputElement | null>(null);
+  const entryUploadInputRef = useRef<HTMLInputElement | null>(null);
+  const entryPhotoTargetRef = useRef<
+    { mode: 'draft' } | { mode: 'saved'; ticketId: string; entryId: string } | null
+  >(null);
+  const [isProcessingEntryPhoto, setIsProcessingEntryPhoto] = useState(false);
+  const [entryPreview, setEntryPreview] = useState<
+    { mode: 'draft' } | { mode: 'saved'; ticketId: string; entryId: string } | null
+  >(null);
+
+  // Lark Sheet sync state
+  const [larkConfigured, setLarkConfigured] = useState<boolean | null>(null);
+  const [larkBusy, setLarkBusy] = useState(false);
+  const [larkFeedback, setLarkFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [isLarkInfoOpen, setIsLarkInfoOpen] = useState(false);
+  const larkFeedbackTimerRef = useRef<number | null>(null);
+
   const ticketsRef = useRef(tickets);
   ticketsRef.current = tickets;
+
+  const showLarkFeedback = (ok: boolean, text: string, durationMs = 4000) => {
+    setLarkFeedback({ ok, text });
+    if (larkFeedbackTimerRef.current) {
+      window.clearTimeout(larkFeedbackTimerRef.current);
+    }
+    larkFeedbackTimerRef.current = window.setTimeout(() => {
+      setLarkFeedback(null);
+      larkFeedbackTimerRef.current = null;
+    }, durationMs);
+  };
+
+  useEffect(() => {
+    let active = true;
+    fetchLarkConfig().then((status) => {
+      if (active) setLarkConfigured(status.configured);
+    });
+    return () => {
+      active = false;
+      if (larkFeedbackTimerRef.current) {
+        window.clearTimeout(larkFeedbackTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (externalTickets && externalTickets !== ticketsRef.current) {
@@ -163,7 +217,9 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (previewImage) setPreviewImage(null);
+        if (entryPreview) setEntryPreview(null);
+        else if (isLarkInfoOpen) setIsLarkInfoOpen(false);
+        else if (previewImage) setPreviewImage(null);
         else if (photoSheetTicketId) setPhotoSheetTicketId(null);
         else if (editingEntry) setEditingEntry(null);
         else if (ticketToDelete) setTicketToDelete(null);
@@ -183,6 +239,8 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
+    entryPreview,
+    isLarkInfoOpen,
     previewImage,
     photoSheetTicketId,
     editingEntry,
@@ -268,10 +326,161 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
     }
   };
 
+  const buildLarkPayload = (
+    ticket: BudgetSession,
+    entry: BudgetEntry,
+    updatedAt: string
+  ): LarkExpensePayload => ({
+    entryId: entry.id,
+    sessionDate: getTicketDateISO(ticket),
+    ticketTitle: getTicketDisplayName(ticket),
+    amount: entry.amount,
+    detail: entry.detail || '',
+    hasImage: Boolean(entry.image),
+    updatedAt,
+  });
+
+  const handleTestLark = async () => {
+    setLarkBusy(true);
+    try {
+      const result = await testLarkConnection();
+      showLarkFeedback(result.ok, result.message, result.ok ? 4000 : 6000);
+    } finally {
+      setLarkBusy(false);
+    }
+  };
+
+  const handleSyncAllToLark = async () => {
+    const allPayloads: LarkExpensePayload[] = [];
+    for (const ticket of ticketsRef.current) {
+      for (const entry of ticket.entries) {
+        allPayloads.push(buildLarkPayload(ticket, entry, ticket.updatedAt || entry.createdAt));
+      }
+    }
+    if (allPayloads.length === 0) {
+      showLarkFeedback(true, 'Chưa có khoản chi nào để đồng bộ.');
+      return;
+    }
+    setLarkBusy(true);
+    try {
+      const result = await syncAllExpensesToLark(allPayloads);
+      showLarkFeedback(result.ok, result.message, result.ok ? 5000 : 6500);
+    } finally {
+      setLarkBusy(false);
+    }
+  };
+
+  const syncSingleEntryToLark = (ticket: BudgetSession, entry: BudgetEntry, updatedAt: string) => {
+    if (!larkConfigured) return;
+    void upsertLarkExpense(buildLarkPayload(ticket, entry, updatedAt)).then((res) => {
+      if (!res.ok) {
+        showLarkFeedback(false, res.message, 5500);
+      } else {
+        showLarkFeedback(true, res.message, 2200);
+      }
+    });
+  };
+
+  const triggerEntryCamera = (
+    target: { mode: 'draft' } | { mode: 'saved'; ticketId: string; entryId: string }
+  ) => {
+    entryPhotoTargetRef.current = target;
+    entryCameraInputRef.current?.click();
+  };
+
+  const triggerEntryUpload = (
+    target: { mode: 'draft' } | { mode: 'saved'; ticketId: string; entryId: string }
+  ) => {
+    entryPhotoTargetRef.current = target;
+    entryUploadInputRef.current?.click();
+  };
+
+  const handleEntryPhotoSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    const target = entryPhotoTargetRef.current;
+    if (!file || !target || !file.type.startsWith('image/')) return;
+
+    setIsProcessingEntryPhoto(true);
+    try {
+      const compressed = await compressImageFile(file, 900, 0.68);
+      if (target.mode === 'draft') {
+        setEntryDraftImage(compressed);
+      } else {
+        const nowIso = new Date().toISOString();
+        const ok = commitTickets((prev) =>
+          prev.map((t) =>
+            t.id === target.ticketId
+              ? {
+                  ...t,
+                  entries: t.entries.map((item) =>
+                    item.id === target.entryId ? { ...item, image: compressed } : item
+                  ),
+                  updatedAt: nowIso,
+                }
+              : t
+          )
+        );
+        if (ok) {
+          setEditingEntry((curr) =>
+            curr && curr.id === target.entryId ? { ...curr, image: compressed } : curr
+          );
+          const updatedTicket = ticketsRef.current.find((t) => t.id === target.ticketId);
+          const updatedEntry = updatedTicket?.entries.find((item) => item.id === target.entryId);
+          if (updatedTicket && updatedEntry) {
+            syncSingleEntryToLark(updatedTicket, updatedEntry, nowIso);
+          }
+        }
+      }
+    } finally {
+      setIsProcessingEntryPhoto(false);
+    }
+  };
+
+  const handleRemoveEntryPhoto = (
+    target: { mode: 'draft' } | { mode: 'saved'; ticketId: string; entryId: string }
+  ) => {
+    if (target.mode === 'draft') {
+      setEntryDraftImage(null);
+      setEntryPreview(null);
+      return;
+    }
+    const nowIso = new Date().toISOString();
+    const ok = commitTickets((prev) =>
+      prev.map((t) =>
+        t.id === target.ticketId
+          ? {
+              ...t,
+              entries: t.entries.map((item) => {
+                if (item.id !== target.entryId) return item;
+                const { image: _removed, ...rest } = item;
+                return rest;
+              }),
+              updatedAt: nowIso,
+            }
+          : t
+      )
+    );
+    if (ok) {
+      setEditingEntry((curr) => {
+        if (!curr || curr.id !== target.entryId) return curr;
+        const { image: _removed, ...rest } = curr;
+        return rest;
+      });
+      setEntryPreview(null);
+      const updatedTicket = ticketsRef.current.find((t) => t.id === target.ticketId);
+      const updatedEntry = updatedTicket?.entries.find((item) => item.id === target.entryId);
+      if (updatedTicket && updatedEntry) {
+        syncSingleEntryToLark(updatedTicket, updatedEntry, nowIso);
+      }
+    }
+  };
+
   const handleOpenTicket = (ticketId: string) => {
     setSelectedTicketId(ticketId);
     setEntryAmountInput('');
     setEntryDetailInput('');
+    setEntryDraftImage(null);
     setEntryError(null);
     if (typeof window !== 'undefined') {
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -282,6 +491,7 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
     setSelectedTicketId(null);
     setEntryAmountInput('');
     setEntryDetailInput('');
+    setEntryDraftImage(null);
     setEntryError(null);
     if (typeof window !== 'undefined') {
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -291,6 +501,7 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
   const handleConfirmDeleteTicket = () => {
     if (!ticketToDelete) return;
     const id = ticketToDelete.id;
+    const deletedEntryIds = ticketToDelete.entries.map((item) => item.id);
     commitTickets((prev) => prev.filter((t) => t.id !== id));
     if (selectedTicketId === id) {
       setSelectedTicketId(null);
@@ -298,7 +509,15 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
     if (previewImage?.ticketId === id) {
       setPreviewImage(null);
     }
+    if (entryPreview?.mode === 'saved' && entryPreview.ticketId === id) {
+      setEntryPreview(null);
+    }
     setTicketToDelete(null);
+    if (larkConfigured && deletedEntryIds.length > 0) {
+      void deleteLarkExpenses(deletedEntryIds).then((res) => {
+        if (!res.ok) showLarkFeedback(false, res.message, 5000);
+      });
+    }
   };
 
   // Add expense row (exact integer, zero rounding)
@@ -314,15 +533,16 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
       return;
     }
 
+    const nowIso = new Date().toISOString();
     const newEntry: BudgetEntry = {
       id: `be_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       amount: parsedAmount,
       detail: entryDetailInput.trim() || undefined,
-      createdAt: new Date().toISOString(),
+      createdAt: nowIso,
+      ...(entryDraftImage ? { image: entryDraftImage } : {}),
     };
 
-    const nowIso = new Date().toISOString();
-    commitTickets((prev) =>
+    const ok = commitTickets((prev) =>
       prev.map((t) =>
         t.id === selectedTicket.id
           ? {
@@ -333,9 +553,12 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
           : t
       )
     );
+    if (!ok) return;
 
     setEntryAmountInput('');
     setEntryDetailInput('');
+    setEntryDraftImage(null);
+    syncSingleEntryToLark(selectedTicket, newEntry, nowIso);
   };
 
   // Open edit expense entry popup
@@ -359,19 +582,19 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
     }
 
     const nowIso = new Date().toISOString();
+    const updatedEntry: BudgetEntry = {
+      ...editingEntry,
+      amount: parsedAmount,
+      detail: editEntryDetail.trim() || undefined,
+    };
+
     commitTickets((prev) =>
       prev.map((t) =>
         t.id === selectedTicket.id
           ? {
               ...t,
               entries: t.entries.map((item) =>
-                item.id === editingEntry.id
-                  ? {
-                      ...item,
-                      amount: parsedAmount,
-                      detail: editEntryDetail.trim() || undefined,
-                    }
-                  : item
+                item.id === editingEntry.id ? updatedEntry : item
               ),
               updatedAt: nowIso,
             }
@@ -380,6 +603,7 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
     );
 
     setEditingEntry(null);
+    syncSingleEntryToLark(selectedTicket, updatedEntry, nowIso);
   };
 
   // Instant 1-tap delete for individual expense line (adds exact amount back)
@@ -397,6 +621,14 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
           : t
       )
     );
+    if (entryPreview?.mode === 'saved' && entryPreview.entryId === entryId) {
+      setEntryPreview(null);
+    }
+    if (larkConfigured) {
+      void deleteLarkExpenses([entryId]).then((res) => {
+        if (!res.ok) showLarkFeedback(false, res.message, 5000);
+      });
+    }
   };
 
   // Photo actions
@@ -556,9 +788,30 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
   const activePreviewSrc =
     previewImage && previewImages[previewImage.index] ? previewImages[previewImage.index] : null;
 
+  const activeEntryPreviewSrc = useMemo(() => {
+    if (!entryPreview) return null;
+    if (entryPreview.mode === 'draft') return entryDraftImage;
+    const ticket = tickets.find((t) => t.id === entryPreview.ticketId);
+    const entry = ticket?.entries.find((item) => item.id === entryPreview.entryId);
+    return entry?.image || null;
+  }, [entryPreview, entryDraftImage, tickets]);
+
+  const activeEntryPreviewLabel = useMemo(() => {
+    if (!entryPreview) return '';
+    if (entryPreview.mode === 'draft') {
+      const amt = parseFormattedNumber(entryAmountInput);
+      const parts = [amt > 0 ? formatExactCurrencyVND(amt) : 'Ảnh khoản chi', entryDetailInput.trim()].filter(Boolean);
+      return parts.join(' · ');
+    }
+    const ticket = tickets.find((t) => t.id === entryPreview.ticketId);
+    const entry = ticket?.entries.find((item) => item.id === entryPreview.entryId);
+    if (!entry) return '';
+    return [formatExactCurrencyVND(entry.amount), entry.detail].filter(Boolean).join(' · ');
+  }, [entryPreview, entryAmountInput, entryDetailInput, tickets]);
+
   return (
     <div className="max-w-6xl mx-auto">
-      {/* Hidden native inputs for camera capture & device upload */}
+      {/* Hidden native inputs for ticket camera capture & device upload */}
       <input
         ref={cameraInputRef}
         type="file"
@@ -575,11 +828,44 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
         onChange={handleFilesSelected}
         className="hidden"
       />
+      {/* Hidden native inputs for per-expense-entry camera capture & upload */}
+      <input
+        ref={entryCameraInputRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        onChange={handleEntryPhotoSelected}
+        className="hidden"
+      />
+      <input
+        ref={entryUploadInputRef}
+        type="file"
+        accept="image/*"
+        onChange={handleEntryPhotoSelected}
+        className="hidden"
+      />
 
       {storageError && (
         <div className="mb-3 text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2 flex items-center gap-2">
           <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0" />
           <span>{storageError}</span>
+        </div>
+      )}
+
+      {larkFeedback && (
+        <div
+          className={`mb-3 text-xs font-semibold rounded-xl px-3 py-2 flex items-center gap-2 border ${
+            larkFeedback.ok
+              ? 'text-emerald-800 bg-emerald-50 border-emerald-200'
+              : 'text-amber-900 bg-amber-50 border-amber-200'
+          }`}
+        >
+          {larkFeedback.ok ? (
+            <Check className="w-4 h-4 text-emerald-600 shrink-0" />
+          ) : (
+            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+          )}
+          <span className="truncate">{larkFeedback.text}</span>
         </div>
       )}
 
@@ -648,6 +934,62 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
               </button>
             )}
           </div>
+
+          {/* Lark Sheet Sync Strip */}
+          {larkConfigured !== null && (
+            <div className="bg-white rounded-xl border border-slate-200 px-3 py-2 flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-2 min-w-0">
+                <FileSpreadsheet
+                  className={`w-4 h-4 shrink-0 ${
+                    larkConfigured ? 'text-emerald-600' : 'text-slate-400'
+                  }`}
+                />
+                <span className="text-xs font-semibold text-slate-800 truncate">
+                  Lark Sheet
+                </span>
+                <span
+                  className={`text-[11px] font-medium ${
+                    larkConfigured ? 'text-emerald-700' : 'text-slate-500'
+                  }`}
+                >
+                  {larkConfigured ? '· Tự động đồng bộ' : '· Chưa kết nối'}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                {larkConfigured ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={handleTestLark}
+                      disabled={larkBusy}
+                      className="h-8 px-2.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-semibold text-slate-700 cursor-pointer disabled:opacity-50"
+                    >
+                      Kiểm tra
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleSyncAllToLark}
+                      disabled={larkBusy}
+                      className="h-8 px-2.5 rounded-lg bg-[#E85627] hover:bg-[#D1481C] text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                    >
+                      <RefreshCw className={`w-3 h-3 ${larkBusy ? 'animate-spin' : ''}`} />
+                      <span>Đồng bộ</span>
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setIsLarkInfoOpen(true)}
+                    className="h-8 px-2.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-semibold text-slate-700 flex items-center gap-1 cursor-pointer"
+                  >
+                    <Info className="w-3.5 h-3.5 text-slate-500" />
+                    <span>Hướng dẫn</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
 
           {/* Ticket List */}
           {tickets.length === 0 ? (
@@ -1011,27 +1353,68 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
                       transition={{ duration: 0.14 }}
                       className="flex items-center justify-between gap-2 pl-4 pr-2 py-2"
                     >
-                      <div className="min-w-0 flex-1 flex items-baseline gap-1.5 flex-wrap">
-                        <span className="text-[11px] text-slate-400 font-mono-num">
-                          {idx + 1}.
-                        </span>
-                        <span className="text-sm font-bold text-slate-900 font-mono-num tabular-nums">
-                          {formatExactCurrencyVND(entry.amount)}
-                        </span>
-                        {entry.detail && (
-                          <span className="text-xs text-slate-600 break-words">
-                            · {entry.detail}
-                          </span>
+                      <div className="min-w-0 flex-1 flex items-center gap-2.5">
+                        {entry.image && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEntryPreview({
+                                mode: 'saved',
+                                ticketId: selectedTicket.id,
+                                entryId: entry.id,
+                              })
+                            }
+                            aria-label={`Xem ảnh khoản chi ${formatExactCurrencyVND(entry.amount)}`}
+                            className="w-10 h-10 rounded-lg overflow-hidden border border-slate-200 bg-slate-100 shrink-0 cursor-pointer hover:opacity-90 active:scale-95 transition-all"
+                          >
+                            <img
+                              src={entry.image}
+                              alt={`Ảnh - ${entry.detail || formatExactCurrencyVND(entry.amount)}`}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover"
+                            />
+                          </button>
                         )}
+                        <div className="min-w-0 flex-1 flex items-baseline gap-1.5 flex-wrap">
+                          <span className="text-[11px] text-slate-400 font-mono-num">
+                            {idx + 1}.
+                          </span>
+                          <span className="text-sm font-bold text-slate-900 font-mono-num tabular-nums">
+                            {formatExactCurrencyVND(entry.amount)}
+                          </span>
+                          {entry.detail && (
+                            <span className="text-xs text-slate-600 break-words">
+                              · {entry.detail}
+                            </span>
+                          )}
+                        </div>
                       </div>
 
                       <div className="flex items-center shrink-0">
+                        {!entry.image && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              triggerEntryCamera({
+                                mode: 'saved',
+                                ticketId: selectedTicket.id,
+                                entryId: entry.id,
+                              })
+                            }
+                            disabled={isProcessingEntryPhoto}
+                            aria-label={`Chụp ảnh cho ${formatExactCurrencyVND(entry.amount)}`}
+                            title="Chụp ảnh khoản chi"
+                            className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-400 hover:text-[#E85627] hover:bg-[#FFF3EE] transition-colors cursor-pointer disabled:opacity-50"
+                          >
+                            <Camera className="w-4 h-4" />
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => openEditEntryModal(entry)}
                           aria-label={`Sửa ${formatExactCurrencyVND(entry.amount)}`}
                           title="Sửa khoản chi"
-                          className="w-10 h-10 rounded-xl flex items-center justify-center text-slate-400 hover:text-[#E85627] hover:bg-[#FFF3EE] active:bg-[#FFE6DB] transition-colors cursor-pointer"
+                          className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-400 hover:text-[#E85627] hover:bg-[#FFF3EE] active:bg-[#FFE6DB] transition-colors cursor-pointer"
                         >
                           <Edit3 className="w-4 h-4" />
                         </button>
@@ -1040,7 +1423,7 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
                           onClick={() => handleDeleteEntry(entry.id)}
                           aria-label={`Xóa ${formatExactCurrencyVND(entry.amount)}`}
                           title="Xóa khoản chi"
-                          className="w-10 h-10 rounded-xl flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 active:bg-rose-100 transition-colors cursor-pointer"
+                          className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 active:bg-rose-100 transition-colors cursor-pointer"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -1057,8 +1440,8 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
               noValidate
               className="p-3.5 sm:p-4 border-t border-slate-200 bg-slate-50/70 space-y-2.5"
             >
-              <div className="grid grid-cols-12 gap-2">
-                <div className="col-span-5 sm:col-span-4">
+              <div className="grid grid-cols-12 gap-2 items-end">
+                <div className="col-span-4 sm:col-span-3">
                   <label
                     htmlFor="entry-amount-input"
                     className="block text-xs font-semibold text-slate-700 mb-1"
@@ -1086,7 +1469,7 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
                   </div>
                 </div>
 
-                <div className="col-span-7 sm:col-span-5">
+                <div className="col-span-6 sm:col-span-5">
                   <label
                     htmlFor="entry-detail-input"
                     className="block text-xs font-semibold text-slate-700 mb-1"
@@ -1103,10 +1486,53 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
                   />
                 </div>
 
-                <div className="col-span-12 sm:col-span-3 flex items-end">
+                <div className="col-span-2 sm:col-span-1">
+                  <span className="block text-xs font-semibold text-slate-700 mb-1 text-center">
+                    Ảnh
+                  </span>
+                  {entryDraftImage ? (
+                    <button
+                      type="button"
+                      onClick={() => setEntryPreview({ mode: 'draft' })}
+                      aria-label="Xem ảnh khoản chi hoặc chụp lại"
+                      title="Xem ảnh / chụp lại"
+                      className="w-full h-11 rounded-xl overflow-hidden border-2 border-[#E85627] bg-slate-100 cursor-pointer hover:opacity-90 active:scale-95 transition-all block"
+                    >
+                      <img
+                        src={entryDraftImage}
+                        alt="Ảnh khoản chi"
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => triggerEntryCamera({ mode: 'draft' })}
+                      disabled={isProcessingEntryPhoto}
+                      aria-label="Chụp ảnh khoản chi"
+                      title="Chụp ảnh"
+                      className="w-full h-11 rounded-xl border border-dashed border-slate-300 bg-white hover:border-[#E85627] hover:bg-[#FFF3EE] hover:text-[#E85627] text-slate-500 flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      <Camera className="w-4 h-4 shrink-0" />
+                    </button>
+                  )}
+                </div>
+
+                <div className="col-span-12 sm:col-span-3 flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => triggerEntryUpload({ mode: 'draft' })}
+                    disabled={isProcessingEntryPhoto}
+                    title="Tải ảnh từ thiết bị"
+                    className="h-11 px-3 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold flex items-center justify-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50 sm:px-2.5"
+                  >
+                    <ImagePlus className="w-4 h-4 text-slate-500 shrink-0" />
+                    <span className="sm:hidden">{entryDraftImage ? 'Đổi ảnh' : 'Tải ảnh'}</span>
+                  </button>
                   <button
                     type="submit"
-                    className="w-full h-11 px-4 bg-[#E85627] hover:bg-[#D1481C] active:scale-[0.99] text-white rounded-xl font-bold text-sm flex items-center justify-center gap-1.5 shadow-xs transition-all cursor-pointer whitespace-nowrap"
+                    className="flex-1 h-11 px-4 bg-[#E85627] hover:bg-[#D1481C] active:scale-[0.99] text-white rounded-xl font-bold text-sm flex items-center justify-center gap-1.5 shadow-xs transition-all cursor-pointer whitespace-nowrap"
                   >
                     <Plus className="w-4 h-4 shrink-0" />
                     <span>Thêm</span>
@@ -1311,6 +1737,68 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
                     className="w-full h-11 px-3.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:border-[#E85627] focus:outline-none placeholder:text-slate-400"
                   />
                 </div>
+
+                {selectedTicket && (
+                  <div>
+                    <span className="block text-xs font-semibold text-slate-700 mb-1.5">
+                      Ảnh hóa đơn
+                    </span>
+                    <div className="flex items-center gap-2.5">
+                      {editingEntry.image ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEntryPreview({
+                              mode: 'saved',
+                              ticketId: selectedTicket.id,
+                              entryId: editingEntry.id,
+                            })
+                          }
+                          className="w-14 h-14 rounded-xl overflow-hidden border border-slate-200 bg-slate-100 shrink-0 cursor-pointer hover:opacity-90"
+                        >
+                          <img
+                            src={editingEntry.image}
+                            alt="Ảnh khoản chi"
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover"
+                          />
+                        </button>
+                      ) : null}
+                      <div className="flex-1 flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            triggerEntryCamera({
+                              mode: 'saved',
+                              ticketId: selectedTicket.id,
+                              entryId: editingEntry.id,
+                            })
+                          }
+                          disabled={isProcessingEntryPhoto}
+                          className="flex-1 h-10 px-3 rounded-xl bg-[#FFF3EE] border border-[#FAD4C5] text-[#C94218] text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        >
+                          <Camera className="w-3.5 h-3.5" />
+                          <span>{editingEntry.image ? 'Chụp lại' : 'Chụp ảnh'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            triggerEntryUpload({
+                              mode: 'saved',
+                              ticketId: selectedTicket.id,
+                              entryId: editingEntry.id,
+                            })
+                          }
+                          disabled={isProcessingEntryPhoto}
+                          className="h-10 px-3 rounded-xl bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        >
+                          <ImagePlus className="w-3.5 h-3.5" />
+                          <span>Tải ảnh</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 {editEntryError && (
                   <div className="text-xs font-medium text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2 flex items-center gap-2">
@@ -1652,6 +2140,134 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
                   </div>
                 </form>
               )}
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+      {/* ==================== POPUP: ENTRY PHOTO LIGHTBOX & RETAKE ==================== */}
+      <AnimatePresence>
+        {entryPreview && activeEntryPreviewSrc && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.15 }}
+            className="fixed inset-0 z-[60] bg-slate-950/92 backdrop-blur-sm flex flex-col items-center justify-center p-4"
+            onClick={() => setEntryPreview(null)}
+          >
+            <div
+              className="fixed top-[max(12px,env(safe-area-inset-top))] left-4 right-4 flex items-center justify-between gap-2"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <span className="text-xs font-semibold text-white/90 truncate pr-2">
+                {activeEntryPreviewLabel}
+              </span>
+              <button
+                type="button"
+                onClick={() => setEntryPreview(null)}
+                aria-label="Đóng ảnh"
+                className="w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div
+              className="max-w-full max-h-[72vh] flex items-center justify-center"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <img
+                src={activeEntryPreviewSrc}
+                alt={activeEntryPreviewLabel || 'Ảnh khoản chi'}
+                referrerPolicy="no-referrer"
+                className="max-w-[92vw] max-h-[70vh] rounded-xl object-contain shadow-2xl"
+              />
+            </div>
+
+            <div
+              className="fixed bottom-[max(18px,env(safe-area-inset-bottom))] left-4 right-4 max-w-sm mx-auto flex items-center gap-2"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <button
+                type="button"
+                onClick={() => triggerEntryCamera(entryPreview)}
+                disabled={isProcessingEntryPhoto}
+                className="flex-1 h-11 px-3 rounded-xl bg-[#E85627] hover:bg-[#D1481C] text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <Camera className="w-4 h-4 shrink-0" />
+                <span>Chụp lại</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => triggerEntryUpload(entryPreview)}
+                disabled={isProcessingEntryPhoto}
+                className="flex-1 h-11 px-3 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <ImagePlus className="w-4 h-4 shrink-0" />
+                <span>Tải ảnh khác</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleRemoveEntryPhoto(entryPreview)}
+                aria-label="Xóa ảnh"
+                className="w-11 h-11 rounded-xl bg-white/15 hover:bg-rose-600 text-white flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* ==================== POPUP: LARK SHEET SETUP GUIDE ==================== */}
+      <AnimatePresence>
+        {isLarkInfoOpen && (
+          <div
+            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/50 backdrop-blur-xs p-0 sm:p-4"
+            onClick={() => setIsLarkInfoOpen(false)}
+          >
+            <motion.div
+              initial={{ y: 30, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={{ y: 30, opacity: 0 }}
+              transition={{ duration: 0.16 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full sm:max-w-sm bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200 shadow-2xl p-4 pb-[max(20px,env(safe-area-inset-bottom))] space-y-3"
+            >
+              <div className="w-10 h-1.5 bg-slate-300 rounded-full mx-auto sm:hidden" />
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                <h3 className="text-sm font-bold text-slate-900">Kết nối Lark Sheet</h3>
+                <button
+                  type="button"
+                  onClick={() => setIsLarkInfoOpen(false)}
+                  aria-label="Đóng"
+                  className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-500 hover:bg-slate-100 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="text-xs text-slate-600 space-y-2 leading-relaxed">
+                <p>
+                  Thêm các biến môi trường sau vào <strong>Vercel Environment Variables</strong> rồi deploy lại:
+                </p>
+                <div className="bg-slate-50 border border-slate-200 rounded-xl p-2.5 font-mono-num text-[11px] text-slate-800 space-y-1">
+                  <div>LARK_APP_ID</div>
+                  <div>LARK_APP_SECRET</div>
+                  <div>LARK_SPREADSHEET_TOKEN</div>
+                  <div>LARK_SHEET_ID (tuỳ chọn)</div>
+                  <div>LARK_BASE_URL (tuỳ chọn)</div>
+                </div>
+                <p>
+                  Cấp quyền <strong className="font-mono-num">sheets:spreadsheet</strong> cho Custom App trên Lark Developer và mời app vào file Lark Sheet với quyền chỉnh sửa.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsLarkInfoOpen(false)}
+                className="w-full h-10 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold cursor-pointer"
+              >
+                Đã hiểu
+              </button>
             </motion.div>
           </div>
         )}

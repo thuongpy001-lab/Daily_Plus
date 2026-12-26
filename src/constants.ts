@@ -79,6 +79,7 @@ export const STORAGE_KEYS = {
   BUDGET_SESSIONS: 'qltc_budget_sessions_v1',
   BUDGET_ACTIVE_SESSION: 'qltc_budget_active_session_v1',
   BUDGET_IMAGES: 'qltc_budget_images_v1',
+  BUDGET_ENTRY_IMAGES: 'qltc_budget_entry_images_v1',
   GUEST_MODE: 'qltc_guest_mode_v1',
   LOGIN_BG: 'qltc_login_bg_v1',
   USER_AVATAR: 'qltc_user_avatar_v1',

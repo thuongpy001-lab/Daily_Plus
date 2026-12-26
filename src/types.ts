@@ -47,6 +47,7 @@ export interface BudgetEntry {
   amount: number; // Exact integer VND, required > 0
   detail?: string; // Optional note
   createdAt: string; // ISO string
+  image?: string; // Local-only compressed JPEG data URL (not synced to Firestore)
 }
 
 export interface BudgetSession {
