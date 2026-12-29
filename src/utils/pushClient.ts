@@ -207,19 +207,22 @@ function buildSyncPayload(reminders: ReminderItem[]) {
     .filter((r) => !r.deletedAt && r.enabled)
     .map((r) => {
       const sched = normalizeReminderSchedule(r);
+      const isMonthly = sched.repeat === 'monthly';
       return {
         id: r.id,
         title: r.title.trim().slice(0, 160),
         ...(r.note ? { note: r.note.trim().slice(0, 300) } : {}),
+        repeat: isMonthly ? ('monthly' as const) : ('weekly' as const),
+        ...(isMonthly ? { monthDay: sched.monthDay } : {}),
         remindAt: sched.timeStr,
         timezone: sched.timezone,
-        weekdays: sched.weekdays,
+        weekdays: isMonthly ? [0] : sched.weekdays,
         leadMinutes: sched.leadMinutes,
-        repeatAfterMinutes: sched.repeatAfterMinutes,
+        repeatAfterMinutes: isMonthly ? 0 : sched.repeatAfterMinutes,
         ...(r.lastNotifiedFor ? { lastNotifiedFor: r.lastNotifiedFor.slice(0, 40) } : {}),
       };
     })
-    .filter((r) => r.title.length > 0 && r.weekdays.length > 0)
+    .filter((r) => r.title.length > 0 && (r.repeat === 'monthly' || r.weekdays.length > 0))
     .slice(0, 50);
 }
 

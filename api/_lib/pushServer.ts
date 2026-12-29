@@ -371,6 +371,7 @@ export async function sendWebPushNotification(
     body: string;
     tag: string;
     url?: string;
+    repeat?: 'weekly' | 'monthly';
     reminderId?: string;
     occKey?: string;
   },
@@ -380,6 +381,13 @@ export async function sendWebPushNotification(
   const privateKey = getVapidPrivateKey();
   if (!publicKey || !privateKey) return 'error';
 
+  const safeUrl =
+    typeof payload.url === 'string' &&
+    payload.url.startsWith('/') &&
+    !payload.url.startsWith('//')
+      ? payload.url.slice(0, 260)
+      : '/';
+
   try {
     await sendNotification(
       subscription,
@@ -387,7 +395,10 @@ export async function sendWebPushNotification(
         title: payload.title.slice(0, 180),
         body: payload.body.slice(0, 360),
         tag: payload.tag.slice(0, 200),
-        url: '/',
+        url: safeUrl,
+        ...(payload.repeat === 'monthly' || payload.repeat === 'weekly'
+          ? { repeat: payload.repeat }
+          : {}),
         ...(payload.reminderId ? { reminderId: payload.reminderId.slice(0, 128) } : {}),
         ...(payload.occKey ? { occKey: payload.occKey.slice(0, 32) } : {}),
       }),

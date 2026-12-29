@@ -1,4 +1,10 @@
-import { ReminderItem } from '../types/hub';
+import { ReminderItem, ReminderRepeat } from '../types/hub';
+import {
+  clampMonthDay,
+  formatMonthKey,
+  getEffectiveDayInMonth,
+  parseMonthlyRemindAt,
+} from './monthlyReminders';
 
 export const MAX_REPEAT_AFTER_MINUTES = 60;
 export const MAX_REPEAT_WINDOW_MS = MAX_REPEAT_AFTER_MINUTES * 60_000;
@@ -197,6 +203,14 @@ export function to24HourString(hour12: number, minute: number, period: 'AM' | 'P
 
 export function parseTimeOfDay(remindAt: string): { hour24: number; minute: number; timeStr: string } {
   const raw = String(remindAt || '').trim();
+  const monthlyParsed = parseMonthlyRemindAt(raw);
+  if (monthlyParsed) {
+    return {
+      hour24: monthlyParsed.hour24,
+      minute: monthlyParsed.minute,
+      timeStr: monthlyParsed.timeStr,
+    };
+  }
   const timePart = raw.includes('T') ? raw.split('T')[1] || '' : raw;
   const match = timePart.match(/^(\d{1,2}):(\d{1,2})/);
   if (match) {
@@ -254,30 +268,52 @@ export function formatWeekdaysSummary(weekdays: number[]): string {
 }
 
 export interface NormalizedReminderSchedule {
+  repeat: ReminderRepeat;
   timeStr: string;
   hour24: number;
   minute: number;
   timezone: string;
   weekdays: number[];
+  monthDay: number; // 1..31 (used when repeat === 'monthly')
   leadMinutes: number;
   repeatAfterMinutes: number;
 }
 
 export function normalizeReminderSchedule(rem: ReminderItem): NormalizedReminderSchedule {
-  const { hour24, minute, timeStr } = parseTimeOfDay(rem.remindAt);
-  const timezone = rem.timezone && isValidTimezone(rem.timezone) ? rem.timezone : getDefaultTimezone();
+  const monthlyParsed = parseMonthlyRemindAt(rem.remindAt);
+  const repeat: ReminderRepeat =
+    rem.repeat === 'monthly' || monthlyParsed ? 'monthly' : 'weekly';
+  const { hour24, minute, timeStr } = monthlyParsed
+    ? {
+        hour24: monthlyParsed.hour24,
+        minute: monthlyParsed.minute,
+        timeStr: monthlyParsed.timeStr,
+      }
+    : parseTimeOfDay(rem.remindAt);
+  const timezone =
+    rem.timezone && isValidTimezone(rem.timezone) ? rem.timezone : getDefaultTimezone();
   const weekdays = normalizeWeekdays(rem.weekdays, rem.remindAt);
-  const leadMinutes = Math.min(720, Math.max(0, Math.floor(Number(rem.leadMinutes) || 0)));
-  const repeatAfterMinutes = Math.min(
-    MAX_REPEAT_AFTER_MINUTES,
-    Math.max(0, Math.floor(Number(rem.repeatAfterMinutes) || 0))
+  const monthDay = clampMonthDay(
+    rem.monthDay ?? monthlyParsed?.monthDay ?? getZonedParts(Date.now(), timezone).day,
+    1
   );
+  const leadMinutes = Math.min(720, Math.max(0, Math.floor(Number(rem.leadMinutes) || 0)));
+  // Monthly reminders strictly notify ONCE per month (never repeat-spam)
+  const repeatAfterMinutes =
+    repeat === 'monthly'
+      ? 0
+      : Math.min(
+          MAX_REPEAT_AFTER_MINUTES,
+          Math.max(0, Math.floor(Number(rem.repeatAfterMinutes) || 0))
+        );
   return {
+    repeat,
     timeStr,
     hour24,
     minute,
     timezone,
     weekdays,
+    monthDay,
     leadMinutes,
     repeatAfterMinutes,
   };
@@ -298,6 +334,23 @@ export function getReminderOccurrences(
   daysBack = 1,
   daysForward = 8
 ): ReminderOccurrence[] {
+  if (sched.repeat === 'monthly') {
+    const nowParts = getZonedParts(nowMs, sched.timezone);
+    const out: ReminderOccurrence[] = [];
+    // Probe previous month, current month, and next 2 months
+    for (let monthOffset = -1; monthOffset <= 2; monthOffset += 1) {
+      const ref = new Date(Date.UTC(nowParts.year, nowParts.month - 1 + monthOffset, 1));
+      const y = ref.getUTCFullYear();
+      const m = ref.getUTCMonth() + 1;
+      const d = getEffectiveDayInMonth(y, m, sched.monthDay);
+      const scheduledMs = zonedWallTimeToUtcMs(y, m, d, sched.hour24, sched.minute, sched.timezone);
+      const wd = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+      const occKey = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}@${sched.timeStr}`;
+      out.push({ occKey, year: y, month: m, day: d, weekday: wd, scheduledMs });
+    }
+    return out.sort((a, b) => a.scheduledMs - b.scheduledMs);
+  }
+
   if (sched.weekdays.length === 0) return [];
   const weekdaySet = new Set(sched.weekdays);
   const nowParts = getZonedParts(nowMs, sched.timezone);
@@ -320,8 +373,125 @@ export function getReminderOccurrences(
   return out.sort((a, b) => a.scheduledMs - b.scheduledMs);
 }
 
+export interface MonthlyReminderStatus {
+  state: 'upcoming' | 'due_today' | 'overdue' | 'completed';
+  monthKey: string; // Current YYYY-MM in reminder timezone
+  currentOccKey: string; // This month's occurrence key
+  effectiveDay: number;
+  currentScheduledMs: number;
+  nextScheduledMs: number;
+  daysUntilDue: number;
+  daysOverdue: number;
+  isMonthDone: boolean;
+}
+
+export function isMonthlyDoneForMonth(rem: ReminderItem, monthKey: string): boolean {
+  if (!rem.lastNotifiedFor || !rem.lastNotifiedFor.startsWith('done:')) return false;
+  const doneOcc = rem.lastNotifiedFor.slice(5);
+  return doneOcc.startsWith(`${monthKey}-`);
+}
+
+export function getMonthlyReminderStatus(
+  rem: ReminderItem,
+  nowMs = Date.now(),
+  localCompletionExists = false
+): MonthlyReminderStatus {
+  const sched = normalizeReminderSchedule(rem);
+  const nowParts = getZonedParts(nowMs, sched.timezone);
+  const monthKey = formatMonthKey(nowParts.year, nowParts.month);
+  const effectiveDay = getEffectiveDayInMonth(nowParts.year, nowParts.month, sched.monthDay);
+  const currentOccKey = `${monthKey}-${String(effectiveDay).padStart(2, '0')}@${sched.timeStr}`;
+  const currentScheduledMs = zonedWallTimeToUtcMs(
+    nowParts.year,
+    nowParts.month,
+    effectiveDay,
+    sched.hour24,
+    sched.minute,
+    sched.timezone
+  );
+
+  const nextRef = new Date(Date.UTC(nowParts.year, nowParts.month, 1));
+  const nextY = nextRef.getUTCFullYear();
+  const nextM = nextRef.getUTCMonth() + 1;
+  const nextD = getEffectiveDayInMonth(nextY, nextM, sched.monthDay);
+  const nextMonthScheduledMs = zonedWallTimeToUtcMs(
+    nextY,
+    nextM,
+    nextD,
+    sched.hour24,
+    sched.minute,
+    sched.timezone
+  );
+
+  const isMonthDone = isMonthlyDoneForMonth(rem, monthKey) || localCompletionExists;
+  if (isMonthDone) {
+    return {
+      state: 'completed',
+      monthKey,
+      currentOccKey,
+      effectiveDay,
+      currentScheduledMs,
+      nextScheduledMs: nextMonthScheduledMs,
+      daysUntilDue: Math.max(0, Math.ceil((nextMonthScheduledMs - nowMs) / 86_400_000)),
+      daysOverdue: 0,
+      isMonthDone: true,
+    };
+  }
+
+  const todayMidnightUtc = Date.UTC(nowParts.year, nowParts.month - 1, nowParts.day);
+  const dueMidnightUtc = Date.UTC(nowParts.year, nowParts.month - 1, effectiveDay);
+  const dayDiff = Math.round((todayMidnightUtc - dueMidnightUtc) / 86_400_000);
+
+  if (dayDiff > 0) {
+    return {
+      state: 'overdue',
+      monthKey,
+      currentOccKey,
+      effectiveDay,
+      currentScheduledMs,
+      nextScheduledMs: nextMonthScheduledMs,
+      daysUntilDue: 0,
+      daysOverdue: dayDiff,
+      isMonthDone: false,
+    };
+  }
+
+  if (dayDiff === 0) {
+    return {
+      state: 'due_today',
+      monthKey,
+      currentOccKey,
+      effectiveDay,
+      currentScheduledMs,
+      nextScheduledMs: currentScheduledMs >= nowMs ? currentScheduledMs : nextMonthScheduledMs,
+      daysUntilDue: 0,
+      daysOverdue: 0,
+      isMonthDone: false,
+    };
+  }
+
+  return {
+    state: 'upcoming',
+    monthKey,
+    currentOccKey,
+    effectiveDay,
+    currentScheduledMs,
+    nextScheduledMs: currentScheduledMs,
+    daysUntilDue: Math.abs(dayDiff),
+    daysOverdue: 0,
+    isMonthDone: false,
+  };
+}
+
 export function isOccurrenceDismissed(rem: ReminderItem, occKey: string): boolean {
-  return rem.lastNotifiedFor === `done:${occKey}`;
+  if (rem.lastNotifiedFor === `done:${occKey}`) return true;
+  if (rem.repeat === 'monthly' && rem.lastNotifiedFor?.startsWith('done:')) {
+    const monthPrefix = occKey.slice(0, 7); // YYYY-MM
+    if (monthPrefix.length === 7 && rem.lastNotifiedFor.slice(5).startsWith(`${monthPrefix}-`)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export function makeDismissedKey(occKey: string): string {
@@ -331,6 +501,15 @@ export function makeDismissedKey(occKey: string): string {
 export function getActiveSessionOccKey(rem: ReminderItem, nowMs = Date.now()): string | null {
   if (rem.deletedAt || !rem.enabled) return null;
   const sched = normalizeReminderSchedule(rem);
+  if (sched.repeat === 'monthly') {
+    const status = getMonthlyReminderStatus(rem, nowMs);
+    if (status.isMonthDone) return null;
+    if (status.state === 'due_today' || status.state === 'overdue') {
+      return status.currentOccKey;
+    }
+    return null;
+  }
+
   if (sched.weekdays.length === 0) return null;
 
   const nowParts = getZonedParts(nowMs, sched.timezone);
@@ -359,6 +538,11 @@ export function getDismissedTodayOccKey(rem: ReminderItem, nowMs = Date.now()): 
   if (!rem.lastNotifiedFor || !rem.lastNotifiedFor.startsWith('done:')) return null;
   const sched = normalizeReminderSchedule(rem);
   const nowParts = getZonedParts(nowMs, sched.timezone);
+  if (sched.repeat === 'monthly') {
+    const monthPrefix = `${formatMonthKey(nowParts.year, nowParts.month)}-`;
+    const doneOcc = rem.lastNotifiedFor.slice(5);
+    return doneOcc.startsWith(monthPrefix) ? doneOcc : null;
+  }
   const todayPrefix = `${nowParts.year}-${String(nowParts.month).padStart(2, '0')}-${String(
     nowParts.day
   ).padStart(2, '0')}@`;
@@ -375,7 +559,7 @@ export interface NextPushInfo {
 
 export function getNextPushInfo(rem: ReminderItem, nowMs = Date.now()): NextPushInfo | null {
   const sched = normalizeReminderSchedule(rem);
-  if (sched.weekdays.length === 0) return null;
+  if (sched.repeat !== 'monthly' && sched.weekdays.length === 0) return null;
 
   const occurrences = getReminderOccurrences(sched, nowMs, 1, 8);
   const leadMs = sched.leadMinutes * 60_000;
@@ -386,7 +570,7 @@ export function getNextPushInfo(rem: ReminderItem, nowMs = Date.now()): NextPush
 
     if (nowMs >= occ.scheduledMs) {
       const elapsed = nowMs - occ.scheduledMs;
-      if (repeatMs > 0 && elapsed <= MAX_REPEAT_WINDOW_MS) {
+      if (sched.repeat !== 'monthly' && repeatMs > 0 && elapsed <= MAX_REPEAT_WINDOW_MS) {
         const nextStep = Math.floor(elapsed / repeatMs) + 1;
         const nextRepeatMs = occ.scheduledMs + nextStep * repeatMs;
         if (nextRepeatMs <= occ.scheduledMs + MAX_REPEAT_WINDOW_MS) {
@@ -452,6 +636,15 @@ export function getNextPushLabel(info: NextPushInfo, nowMs = Date.now()): string
 }
 
 export function getReminderSortTimestamp(rem: ReminderItem, nowMs = Date.now()): number {
+  const sched = normalizeReminderSchedule(rem);
+  if (sched.repeat === 'monthly') {
+    const status = getMonthlyReminderStatus(rem, nowMs);
+    // Keep overdue & due_today monthly reminders right near the top
+    if (status.state === 'overdue') return nowMs - 86_400_000 - status.daysOverdue;
+    if (status.state === 'due_today') return status.currentScheduledMs;
+    if (status.state === 'upcoming') return status.currentScheduledMs;
+    return status.nextScheduledMs + 365 * 86_400_000;
+  }
   const info = getNextPushInfo(rem, nowMs);
   return info ? info.targetMs : Number.MAX_SAFE_INTEGER;
 }
@@ -721,6 +914,7 @@ export interface DueReminderNotification {
   title: string;
   body: string;
   tag: string;
+  repeat?: 'weekly' | 'monthly';
 }
 
 export function collectDueReminderNotifications(
@@ -737,11 +931,11 @@ export function collectDueReminderNotifications(
   for (const rem of reminders) {
     if (rem.deletedAt || !rem.enabled) continue;
     const sched = normalizeReminderSchedule(rem);
-    if (sched.weekdays.length === 0) continue;
+    if (sched.repeat !== 'monthly' && sched.weekdays.length === 0) continue;
 
     const occurrences = getReminderOccurrences(sched, nowMs, 1, 2);
     const leadMs = sched.leadMinutes * 60_000;
-    const repeatMs = sched.repeatAfterMinutes * 60_000;
+    const repeatMs = sched.repeat === 'monthly' ? 0 : sched.repeatAfterMinutes * 60_000;
     const timeLabel = formatTime12h(sched.timeStr);
     const noteSuffix = rem.note ? ` — ${rem.note}` : '';
 
@@ -810,8 +1004,12 @@ export function collectDueReminderNotifications(
               occKey: occ.occKey,
               stage: 'due',
               title: rem.title,
-              body: `Đến giờ hẹn (${timeLabel})${noteSuffix}`,
+              body:
+                sched.repeat === 'monthly'
+                  ? `Nhắc định kỳ ngày ${occ.day}/${occ.month} (${timeLabel})${noteSuffix}`
+                  : `Đến giờ hẹn (${timeLabel})${noteSuffix}`,
               tag: dueKey,
+              repeat: sched.repeat === 'monthly' ? 'monthly' : 'weekly',
             });
           }
         }
@@ -827,6 +1025,7 @@ export function collectDueReminderNotifications(
             title: `Sắp đến giờ (${minsLeft}p nữa): ${rem.title}`,
             body: `Lúc ${timeLabel}${noteSuffix}`,
             tag: preKey,
+            repeat: sched.repeat === 'monthly' ? 'monthly' : 'weekly',
           });
         }
       }
@@ -860,7 +1059,7 @@ export async function sendLockScreenNotification(
   title: string,
   body: string,
   tag?: string,
-  meta?: { reminderId?: string; occKey?: string }
+  meta?: { reminderId?: string; occKey?: string; repeat?: 'weekly' | 'monthly' }
 ): Promise<boolean> {
   if (typeof window === 'undefined' || !('Notification' in window)) {
     return false;
@@ -871,6 +1070,12 @@ export async function sendLockScreenNotification(
 
   const reminderId = meta?.reminderId || '';
   const occKey = meta?.occKey || '';
+  const repeat = meta?.repeat === 'monthly' ? 'monthly' : 'weekly';
+  const targetUrl = reminderId
+    ? `/?tab=hub&section=reminders&reminderId=${encodeURIComponent(reminderId)}`
+    : '/?tab=hub&section=reminders';
+  const doneLabel = repeat === 'monthly' ? 'Đã xong tháng này' : 'Đã xong hôm nay';
+
   const options = {
     body,
     icon: '/pwa-192x192.png',
@@ -880,12 +1085,13 @@ export async function sendLockScreenNotification(
     requireInteraction: true,
     vibrate: [200, 100, 200],
     data: {
-      url: '/',
+      url: targetUrl,
+      repeat,
       ...(reminderId ? { reminderId } : {}),
       ...(occKey ? { occKey } : {}),
     },
     ...(reminderId && occKey
-      ? { actions: [{ action: 'done', title: 'Đã xong hôm nay' }] }
+      ? { actions: [{ action: 'done', title: doneLabel }] }
       : {}),
   } as NotificationOptions;
 
@@ -906,19 +1112,19 @@ export async function sendLockScreenNotification(
 
   try {
     const notif = new Notification(title, options);
-    if (reminderId && occKey) {
-      notif.onclick = () => {
-        notif.close();
-        try {
-          window.focus();
-        } catch {
-          // Ignore
-        }
-        window.dispatchEvent(
-          new CustomEvent('qltc:notif_ack', { detail: { reminderId, occKey } })
-        );
-      };
-    }
+    notif.onclick = () => {
+      notif.close();
+      try {
+        window.focus();
+      } catch {
+        // Ignore
+      }
+      window.dispatchEvent(
+        new CustomEvent('qltc:notif_open_reminders', {
+          detail: { reminderId: reminderId || undefined },
+        })
+      );
+    };
     return true;
   } catch {
     return false;
@@ -1006,6 +1212,13 @@ export function downloadReminderIcs(reminder: ReminderItem): void {
     }
   }
 
+  const rruleLine =
+    sched.repeat === 'monthly'
+      ? `RRULE:FREQ=MONTHLY;BYMONTHDAY=${sched.monthDay}`
+      : byDay
+      ? `RRULE:FREQ=WEEKLY;BYDAY=${byDay}`
+      : '';
+
   const lines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
@@ -1016,7 +1229,7 @@ export function downloadReminderIcs(reminder: ReminderItem): void {
     `DTEND;TZID=${sched.timezone}:${endStamp}`,
     `SUMMARY:${summary}`,
     reminder.note ? `DESCRIPTION:${escapeIcsText(reminder.note)}` : '',
-    byDay ? `RRULE:FREQ=WEEKLY;BYDAY=${byDay}` : '',
+    rruleLine,
     ...alarms,
     'END:VEVENT',
     'END:VCALENDAR',

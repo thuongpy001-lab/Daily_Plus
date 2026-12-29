@@ -160,6 +160,9 @@ self.addEventListener('push', (event) => {
       ? payload.occKey.trim().slice(0, 32)
       : '') || (parsedFromTag ? parsedFromTag.occKey : '');
 
+  const repeat = payload.repeat === 'monthly' ? 'monthly' : 'weekly';
+  const doneTitle = repeat === 'monthly' ? 'Đã xong tháng này' : 'Đã xong hôm nay';
+
   const options = {
     body,
     icon: '/pwa-192x192.png',
@@ -169,12 +172,13 @@ self.addEventListener('push', (event) => {
     requireInteraction: true,
     vibrate: [200, 100, 200],
     data: {
-      url: sanitizeTargetUrl(payload.url),
+      url: sanitizeTargetUrl(payload.url || '/?tab=hub&section=reminders'),
+      repeat,
       ...(reminderId ? { reminderId } : {}),
       ...(occKey ? { occKey } : {}),
     },
     ...(reminderId && occKey
-      ? { actions: [{ action: 'done', title: 'Đã xong hôm nay' }] }
+      ? { actions: [{ action: 'done', title: doneTitle }] }
       : {}),
   };
 
@@ -186,46 +190,54 @@ self.addEventListener('push', (event) => {
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const data = event.notification.data || {};
-  const targetUrl = sanitizeTargetUrl(data.url);
+  const targetUrl = sanitizeTargetUrl(data.url || '/?tab=hub&section=reminders');
   const { reminderId, occKey } = extractReminderMeta(event.notification);
 
   const run = async () => {
-    const ackTasks = [];
-    if (reminderId && occKey) {
-      ackTasks.push(recordAckedOccurrence(reminderId, occKey));
-      ackTasks.push(ackOccurrenceOnServer(reminderId, occKey));
-      ackTasks.push(closeMatchingNotifications(reminderId, occKey));
-    }
-
-    // If user tapped the explicit "Đã xong hôm nay" action button, complete silently without forcing open
+    // Only the explicit action button ("Đã xong hôm nay" / "Đã xong tháng này") silently completes it
     if (event.action === 'done') {
+      const ackTasks = [];
+      if (reminderId && occKey) {
+        ackTasks.push(recordAckedOccurrence(reminderId, occKey));
+        ackTasks.push(ackOccurrenceOnServer(reminderId, occKey));
+        ackTasks.push(closeMatchingNotifications(reminderId, occKey));
+      }
       await Promise.all(ackTasks);
       return;
     }
 
-    // Ensure local cache write finishes & broadcast runs, and also open/focus app with ack query fallback
-    const openTask = self.clients
-      .matchAll({ type: 'window', includeUncontrolled: true })
-      .then((clientList) => {
-        for (const client of clientList) {
-          if (reminderId && occKey) {
-            try {
-              client.postMessage({ type: 'PUSH_ACK', reminderId, occKey });
-            } catch {
-              // Ignore
-            }
-          }
-          if ('focus' in client) {
-            return client.focus();
-          }
-        }
-        if (self.clients.openWindow) {
-          return self.clients.openWindow(buildAckOpenUrl(targetUrl, reminderId, occKey));
-        }
-        return undefined;
-      });
+    // Tapping the notification body opens straight to the Reminders screen so the user can check off (with amount/note)
+    const openMsg = {
+      type: 'PUSH_OPEN_REMINDERS',
+      ...(reminderId ? { reminderId } : {}),
+      ...(occKey ? { occKey } : {}),
+    };
 
-    await Promise.all([...ackTasks, openTask]);
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        const channel = new BroadcastChannel('qltc_push_events');
+        channel.postMessage(openMsg);
+        channel.close();
+      }
+    } catch {
+      // Ignore BroadcastChannel errors
+    }
+
+    const clientList = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const client of clientList) {
+      try {
+        client.postMessage(openMsg);
+      } catch {
+        // Ignore
+      }
+      if ('focus' in client) {
+        await client.focus();
+        return;
+      }
+    }
+    if (self.clients.openWindow) {
+      await self.clients.openWindow(targetUrl);
+    }
   };
 
   event.waitUntil(run());

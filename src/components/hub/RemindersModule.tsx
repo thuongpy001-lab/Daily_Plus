@@ -15,8 +15,28 @@ import {
   Check,
   Loader2,
   Smartphone,
+  CalendarDays,
+  History,
+  Settings2,
+  X,
 } from 'lucide-react';
-import { ReminderItem } from '../../types/hub';
+import { MonthlyPresetItem, ReminderItem, ReminderRepeat } from '../../types/hub';
+import {
+  formatExactCurrencyVND,
+  formatInputNumber,
+  parseFormattedNumber,
+} from '../../utils/formatters';
+import {
+  MonthlyCompletionsMap,
+  clampMonthDay,
+  formatMonthKeyLabel,
+  getEffectiveDayInMonth,
+  getMonthlyHistoryForReminder,
+  loadMonthlyCompletions,
+  loadMonthlyPresets,
+  recordMonthlyCompletion,
+  removeMonthlyCompletion,
+} from '../../utils/monthlyReminders';
 import {
   MAX_REPEAT_AFTER_MINUTES,
   WEEKDAY_OPTIONS,
@@ -26,6 +46,7 @@ import {
   getActiveSessionOccKey,
   getDefaultTimezone,
   getDismissedTodayOccKey,
+  getMonthlyReminderStatus,
   getNextPushInfo,
   getNextPushLabel,
   getReminderSortTimestamp,
@@ -54,6 +75,8 @@ import {
 interface RemindersModuleProps {
   reminders: ReminderItem[];
   onUpdateReminders: (reminders: ReminderItem[]) => void;
+  focusReminder?: { id: string; nonce: number } | null;
+  onOpenMonthlyPresetSettings?: () => void;
 }
 
 const MAX_LEAD_MINUTES = 720;
@@ -82,12 +105,18 @@ function getDefaultTimeForTz(tz: string): {
 export const RemindersModule: React.FC<RemindersModuleProps> = ({
   reminders,
   onUpdateReminders,
+  focusReminder,
+  onOpenMonthlyPresetSettings,
 }) => {
   const deviceTimezone = useMemo(() => getDefaultTimezone(), []);
   const initialDefaults = useMemo(() => getDefaultTimeForTz(deviceTimezone), [deviceTimezone]);
 
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [repeatMode, setRepeatMode] = useState<ReminderRepeat>('weekly');
+  const [monthDayInput, setMonthDayInput] = useState(() =>
+    String(getZonedParts(Date.now(), deviceTimezone).day)
+  );
   const [title, setTitle] = useState('');
   const [note, setNote] = useState('');
   const [hourInput, setHourInput] = useState(initialDefaults.hourStr);
@@ -97,6 +126,24 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
   const [leadInput, setLeadInput] = useState('0');
   const [repeatAfterInput, setRepeatAfterInput] = useState('0');
   const [weekdays, setWeekdays] = useState<number[]>([initialDefaults.weekday]);
+
+  // Configurable monthly presets & local monthly completion history (amount + note)
+  const [monthlyPresets, setMonthlyPresets] = useState<MonthlyPresetItem[]>(() =>
+    loadMonthlyPresets()
+  );
+  const [monthlyCompletions, setMonthlyCompletions] = useState<MonthlyCompletionsMap>(() =>
+    loadMonthlyCompletions()
+  );
+  const [completionModal, setCompletionModal] = useState<{
+    reminder: ReminderItem;
+    monthKey: string;
+    occKey: string;
+  } | null>(null);
+  const [completionAmountInput, setCompletionAmountInput] = useState('');
+  const [completionNoteInput, setCompletionNoteInput] = useState('');
+  const [expandedHistoryIds, setExpandedHistoryIds] = useState<Record<string, boolean>>({});
+  const [highlightedId, setHighlightedId] = useState<string | null>(null);
+  const cardRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
   const [permStatus, setPermStatus] = useState<NotificationPermission | 'unsupported'>(() =>
     typeof window !== 'undefined' && 'Notification' in window
@@ -111,6 +158,30 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
   const [formError, setFormError] = useState<string | null>(null);
   const [nowTick, setNowTick] = useState(() => Date.now());
   const feedbackTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const onPresetsUpdated = () => setMonthlyPresets(loadMonthlyPresets());
+    window.addEventListener('qltc:monthly_presets_updated', onPresetsUpdated);
+    return () => window.removeEventListener('qltc:monthly_presets_updated', onPresetsUpdated);
+  }, []);
+
+  useEffect(() => {
+    if (!focusReminder?.id) return;
+    setHighlightedId(focusReminder.id);
+    const scrollTimer = window.setTimeout(() => {
+      const el = cardRefs.current[focusReminder.id];
+      if (el && typeof el.scrollIntoView === 'function') {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, 120);
+    const clearTimer = window.setTimeout(() => {
+      setHighlightedId((curr) => (curr === focusReminder.id ? null : curr));
+    }, 3600);
+    return () => {
+      window.clearTimeout(scrollTimer);
+      window.clearTimeout(clearTimer);
+    };
+  }, [focusReminder]);
 
   useEffect(() => {
     const id = window.setInterval(() => setNowTick(Date.now()), 1000);
@@ -179,6 +250,8 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
   const resetForm = () => {
     const defaults = getDefaultTimeForTz(deviceTimezone);
     setEditingId(null);
+    setRepeatMode('weekly');
+    setMonthDayInput(String(getZonedParts(Date.now(), deviceTimezone).day));
     setTitle('');
     setNote('');
     setHourInput(defaults.hourStr);
@@ -192,14 +265,17 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
     setShowForm(false);
   };
 
-  const openCreate = () => {
+  const openCreate = (mode: ReminderRepeat = 'weekly') => {
     const defaults = getDefaultTimeForTz(deviceTimezone);
+    setMonthlyPresets(loadMonthlyPresets());
     setEditingId(null);
+    setRepeatMode(mode);
+    setMonthDayInput(String(getZonedParts(Date.now(), deviceTimezone).day));
     setTitle('');
     setNote('');
-    setHourInput(defaults.hourStr);
-    setMinuteInput(defaults.minuteStr);
-    setPeriod(defaults.period);
+    setHourInput(mode === 'monthly' ? '09' : defaults.hourStr);
+    setMinuteInput(mode === 'monthly' ? '00' : defaults.minuteStr);
+    setPeriod(mode === 'monthly' ? 'AM' : defaults.period);
     setTimezone(deviceTimezone);
     setLeadInput('0');
     setRepeatAfterInput('0');
@@ -208,10 +284,30 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
     setShowForm(true);
   };
 
+  const applyMonthlyPreset = (preset: MonthlyPresetItem) => {
+    const [hStr, mStr] = (preset.remindAt || '09:00').split(':');
+    const t12 = to12Hour(parseInt(hStr || '9', 10) || 9, parseInt(mStr || '0', 10) || 0);
+    setRepeatMode('monthly');
+    setTitle(preset.title);
+    setMonthDayInput(String(clampMonthDay(preset.monthDay, 1)));
+    setHourInput(String(t12.hour12).padStart(2, '0'));
+    setMinuteInput(String(t12.minute).padStart(2, '0'));
+    setPeriod(t12.period);
+    const amountSuffix = preset.defaultAmount
+      ? `Số tiền dự kiến: ${formatExactCurrencyVND(preset.defaultAmount)}`
+      : '';
+    const noteParts = [preset.note?.trim(), amountSuffix].filter(Boolean);
+    setNote(noteParts.join(' · '));
+    setFormError(null);
+  };
+
   const openEdit = (item: ReminderItem) => {
     const sched = normalizeReminderSchedule(item);
     const t12 = to12Hour(sched.hour24, sched.minute);
+    setMonthlyPresets(loadMonthlyPresets());
     setEditingId(item.id);
+    setRepeatMode(sched.repeat === 'monthly' ? 'monthly' : 'weekly');
+    setMonthDayInput(String(sched.monthDay));
     setTitle(item.title);
     setNote(item.note || '');
     setHourInput(String(t12.hour12).padStart(2, '0'));
@@ -334,18 +430,31 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
       return;
     }
 
-    const repeatAfterMinutes =
-      repeatAfterInput.trim() === '' ? 0 : parseInt(repeatAfterInput, 10);
+    const isMonthly = repeatMode === 'monthly';
+    const monthDayNum = parseInt(monthDayInput, 10);
+    if (isMonthly) {
+      if (!Number.isInteger(monthDayNum) || monthDayNum < 1 || monthDayNum > 31) {
+        setFormError('Ngày trong tháng phải từ 1 đến 31.');
+        return;
+      }
+    }
+
+    const repeatAfterMinutes = isMonthly
+      ? 0
+      : repeatAfterInput.trim() === ''
+      ? 0
+      : parseInt(repeatAfterInput, 10);
     if (
-      !Number.isInteger(repeatAfterMinutes) ||
-      repeatAfterMinutes < 0 ||
-      repeatAfterMinutes > MAX_REPEAT_AFTER_MINUTES
+      !isMonthly &&
+      (!Number.isInteger(repeatAfterMinutes) ||
+        repeatAfterMinutes < 0 ||
+        repeatAfterMinutes > MAX_REPEAT_AFTER_MINUTES)
     ) {
       setFormError(`Số phút nhắc lại tối đa ${MAX_REPEAT_AFTER_MINUTES} phút (tự dừng sau 1 giờ).`);
       return;
     }
 
-    if (weekdays.length === 0) {
+    if (!isMonthly && weekdays.length === 0) {
       setFormError('Vui lòng chọn ít nhất 1 ngày trong tuần.');
       return;
     }
@@ -358,9 +467,10 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
     }
 
     const timeStr = to24HourString(hourNum, minuteNum, period);
-    const orderedWeekdays = WEEKDAY_OPTIONS.map((o) => o.value).filter((d) =>
-      weekdays.includes(d)
-    );
+    const orderedWeekdays = isMonthly
+      ? [0]
+      : WEEKDAY_OPTIONS.map((o) => o.value).filter((d) => weekdays.includes(d));
+    const safeMonthDay = isMonthly ? clampMonthDay(monthDayNum, 1) : undefined;
 
     if (editingId) {
       clearReminderFiredSlots(editingId);
@@ -379,8 +489,9 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
                 leadMinutes,
                 repeatAfterMinutes,
                 weekdays: orderedWeekdays,
+                monthDay: safeMonthDay,
                 timezone,
-                repeat: 'weekly',
+                repeat: isMonthly ? 'monthly' : 'weekly',
                 lastNotifiedFor: undefined,
               }
             : r
@@ -396,8 +507,9 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
         leadMinutes,
         repeatAfterMinutes,
         weekdays: orderedWeekdays,
+        ...(safeMonthDay ? { monthDay: safeMonthDay } : {}),
         timezone,
-        repeat: 'weekly',
+        repeat: isMonthly ? 'monthly' : 'weekly',
         enabled: true,
         createdAt: new Date().toISOString(),
       };
@@ -405,6 +517,8 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
       showTempFeedback(
         pushSnapshot.status === 'ready'
           ? 'Đã tạo nhắc nhở. Bấm "Bật đẩy nền" ở trên để nhận báo khi tắt màn hình.'
+          : isMonthly
+          ? `Đã tạo nhắc nhở ngày ${safeMonthDay} hằng tháng.`
           : 'Đã tạo nhắc nhở mới.'
       );
     }
@@ -449,7 +563,53 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
     showTempFeedback('Đã hoàn thành hôm nay. Sẽ tự nhắc lại vào ngày tiếp theo.');
   };
 
-  const restoreCurrentOccurrence = (id: string) => {
+  const openMonthlyCompleteModal = (reminder: ReminderItem, monthKey: string, occKey: string) => {
+    setCompletionModal({ reminder, monthKey, occKey });
+    // Pre-fill suggested amount from matching preset if user didn't already enter one
+    const matchedPreset = monthlyPresets.find(
+      (p) => p.title.trim().toLowerCase() === reminder.title.trim().toLowerCase()
+    );
+    setCompletionAmountInput(
+      matchedPreset?.defaultAmount ? formatInputNumber(String(matchedPreset.defaultAmount)) : ''
+    );
+    setCompletionNoteInput('');
+  };
+
+  const confirmMonthlyCompletion = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!completionModal) return;
+    const { reminder, monthKey, occKey } = completionModal;
+    const parsedAmount = parseFormattedNumber(completionAmountInput);
+    const nextCompletions = recordMonthlyCompletion(reminder.id, monthKey, {
+      amount: parsedAmount > 0 ? Math.round(parsedAmount) : undefined,
+      note: completionNoteInput.trim() || undefined,
+    });
+    setMonthlyCompletions(nextCompletions);
+
+    const dismissed = makeDismissedKey(occKey);
+    const nextReminders = reminders.map((r) =>
+      r.id === reminder.id ? { ...r, lastNotifiedFor: dismissed } : r
+    );
+    window.dispatchEvent(
+      new CustomEvent('qltc:notif_ack', { detail: { reminderId: reminder.id, occKey } })
+    );
+    void closeReminderNotifications(reminder.id, occKey);
+    onUpdateReminders(nextReminders);
+    if (pushSnapshot.status === 'active') {
+      void syncRemindersToPushServer(nextReminders, { force: true });
+    }
+    setCompletionModal(null);
+    showTempFeedback(`Đã ghi nhận hoàn thành ${formatMonthKeyLabel(monthKey)}.`);
+  };
+
+  const undoMonthlyCompletion = (reminderId: string, monthKey: string) => {
+    const nextCompletions = removeMonthlyCompletion(reminderId, monthKey);
+    setMonthlyCompletions(nextCompletions);
+    restoreCurrentOccurrence(reminderId, true);
+    showTempFeedback(`Đã bỏ tích hoàn thành ${formatMonthKeyLabel(monthKey)}.`);
+  };
+
+  const restoreCurrentOccurrence = (id: string, silent = false) => {
     clearReminderFiredSlots(id);
     markReminderResetDone(id);
     window.dispatchEvent(new CustomEvent('qltc:notif_reset', { detail: { reminderId: id } }));
@@ -460,7 +620,9 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
     if (pushSnapshot.status === 'active') {
       void syncRemindersToPushServer(nextReminders, { force: true, resetDoneIds: [id] });
     }
-    showTempFeedback('Đã bật lại thông báo cho hôm nay.');
+    if (!silent) {
+      showTempFeedback('Đã bật lại thông báo cho hôm nay.');
+    }
   };
 
   const softDelete = (id: string) => {
@@ -481,7 +643,7 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
 
         <button
           type="button"
-          onClick={openCreate}
+          onClick={() => openCreate('weekly')}
           className="px-3 py-1.5 bg-gradient-to-r from-[#E85627] to-[#F79A2E] text-white rounded-lg text-xs font-bold flex items-center gap-1 shadow-xs cursor-pointer"
         >
           <Plus className="w-3.5 h-3.5" />
@@ -613,6 +775,79 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
           noValidate
           className="bg-white rounded-2xl border border-[#FAD4C5] p-3.5 sm:p-4 space-y-3.5 shadow-xs"
         >
+          {/* Mode Switcher: Weekly vs Monthly */}
+          <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-xl border border-slate-200/80">
+            <button
+              type="button"
+              onClick={() => {
+                setRepeatMode('weekly');
+                setFormError(null);
+              }}
+              className={`h-9 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                repeatMode === 'weekly'
+                  ? 'bg-white text-[#C94218] shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Hàng tuần
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setRepeatMode('monthly');
+                setRepeatAfterInput('0');
+                setFormError(null);
+              }}
+              className={`h-9 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1 ${
+                repeatMode === 'monthly'
+                  ? 'bg-white text-[#C94218] shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <CalendarDays className="w-3.5 h-3.5" />
+              <span>Hàng tháng</span>
+            </button>
+          </div>
+
+          {/* Configurable Quick-Create Presets (Monthly mode only) */}
+          {repeatMode === 'monthly' && !editingId && (
+            <div className="rounded-xl bg-[#FFF8F5] border border-[#FAD4C5]/80 p-2.5 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold text-[#C94218]">
+                  Gợi ý tạo nhanh
+                </span>
+                {onOpenMonthlyPresetSettings && (
+                  <button
+                    type="button"
+                    onClick={onOpenMonthlyPresetSettings}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600 hover:text-[#E85627] cursor-pointer"
+                  >
+                    <Settings2 className="w-3 h-3" />
+                    <span>Chỉnh mẫu</span>
+                  </button>
+                )}
+              </div>
+              {monthlyPresets.length === 0 ? (
+                <div className="text-[11px] text-slate-500">
+                  Chưa có mẫu gợi ý. Bạn có thể thêm trong Cài đặt → Mẫu nhắc nhở hàng tháng.
+                </div>
+              ) : (
+                <div className="flex flex-wrap gap-1.5">
+                  {monthlyPresets.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => applyMonthlyPreset(preset)}
+                      className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-[#FFF3EE] border border-[#FAD4C5] text-[11px] font-semibold text-slate-800 hover:text-[#C94218] cursor-pointer transition-colors"
+                    >
+                      {preset.title} · Ngày {preset.monthDay}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Title */}
           <div>
             <label
@@ -630,7 +865,11 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
                 setTitle(e.target.value);
                 if (formError) setFormError(null);
               }}
-              placeholder="Ví dụ: Đóng tiền nhà, uống thuốc..."
+              placeholder={
+                repeatMode === 'monthly'
+                  ? 'Ví dụ: Tiền nhà, tiền trả góp...'
+                  : 'Ví dụ: Uống thuốc, ghi chi tiêu...'
+              }
               className="w-full h-11 px-3.5 text-sm font-semibold bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-[#E85627] placeholder:font-normal placeholder:text-slate-400"
             />
           </div>
@@ -736,36 +975,67 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
             </div>
           </div>
 
-          {/* Weekly Weekday Picker */}
-          <div>
-            <span className="block text-xs font-semibold text-slate-700 mb-1.5">
-              Lặp lại hằng tuần <span className="text-[#E85627]">*</span>
-            </span>
-            <div className="grid grid-cols-7 gap-1.5">
-              {WEEKDAY_OPTIONS.map((day) => {
-                const selected = weekdays.includes(day.value);
-                return (
-                  <button
-                    key={day.value}
-                    type="button"
-                    aria-pressed={selected}
-                    aria-label={day.label}
-                    onClick={() => toggleWeekday(day.value)}
-                    className={`h-11 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
-                      selected
-                        ? 'bg-[#E85627] border-[#E85627] text-white shadow-2xs'
-                        : 'bg-slate-50 border-slate-200 text-slate-600 hover:border-slate-300 hover:bg-slate-100'
-                    }`}
-                  >
-                    {day.short}
-                  </button>
-                );
-              })}
+          {/* Schedule Picker: Weekly Weekdays OR Monthly Day (1–31) */}
+          {repeatMode === 'monthly' ? (
+            <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="reminder-month-day"
+                  className="text-xs font-semibold text-slate-700"
+                >
+                  Ngày nhắc hằng tháng (1–31) <span className="text-[#E85627]">*</span>
+                </label>
+                <input
+                  id="reminder-month-day"
+                  type="text"
+                  inputMode="numeric"
+                  value={monthDayInput}
+                  onChange={(e) => {
+                    setMonthDayInput(sanitizeDigits(e.target.value, 2));
+                    if (formError) setFormError(null);
+                  }}
+                  placeholder="5"
+                  className="w-20 h-10 px-2 text-center text-base font-bold font-mono-num bg-white border border-slate-300 rounded-xl focus:outline-none focus:border-[#E85627]"
+                />
+              </div>
+              <p className="text-[11px] text-slate-500 leading-snug">
+                Mỗi tháng chỉ gửi thông báo <strong>1 lần</strong> đúng ngày đã chọn. Qua ngày đó sẽ giữ hiển thị trong app nhưng không báo lại.
+                {parseInt(monthDayInput, 10) >= 29
+                  ? ' (Tháng không có ngày này sẽ tự dời về ngày cuối tháng.)'
+                  : ''}
+              </p>
             </div>
-          </div>
+          ) : (
+            <div>
+              <span className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Lặp lại hằng tuần <span className="text-[#E85627]">*</span>
+              </span>
+              <div className="grid grid-cols-7 gap-1.5">
+                {WEEKDAY_OPTIONS.map((day) => {
+                  const selected = weekdays.includes(day.value);
+                  return (
+                    <button
+                      key={day.value}
+                      type="button"
+                      aria-pressed={selected}
+                      aria-label={day.label}
+                      onClick={() => toggleWeekday(day.value)}
+                      className={`h-11 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                        selected
+                          ? 'bg-[#E85627] border-[#E85627] text-white shadow-2xs'
+                          : 'bg-slate-50 border-slate-200 text-slate-600 hover:border-slate-300 hover:bg-slate-100'
+                      }`}
+                    >
+                      {day.short}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
-          {/* Free Numeric Minute Inputs (No preset suggestions) */}
-          <div className="grid grid-cols-2 gap-3">
+          {/* Free Numeric Minute Inputs */}
+          <div className={`grid gap-3 ${repeatMode === 'monthly' ? 'grid-cols-1' : 'grid-cols-2'}`}>
             <div>
               <label
                 htmlFor="reminder-lead"
@@ -788,29 +1058,31 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
               <div className="mt-1 text-[11px] text-slate-500">0 = chỉ báo đúng giờ</div>
             </div>
 
-            <div>
-              <label
-                htmlFor="reminder-repeat-after"
-                className="block text-xs font-semibold text-slate-700 mb-1"
-              >
-                Nhắc lại sau (phút)
-              </label>
-              <input
-                id="reminder-repeat-after"
-                type="text"
-                inputMode="numeric"
-                value={repeatAfterInput}
-                onChange={(e) => {
-                  setRepeatAfterInput(sanitizeDigits(e.target.value, 2));
-                  if (formError) setFormError(null);
-                }}
-                placeholder="0"
-                className="w-full h-11 px-3.5 text-sm font-semibold font-mono-num bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-[#E85627]"
-              />
-              <div className="mt-1 text-[11px] text-slate-500">
-                Tối đa 60 · tự dừng sau 1 giờ
+            {repeatMode !== 'monthly' && (
+              <div>
+                <label
+                  htmlFor="reminder-repeat-after"
+                  className="block text-xs font-semibold text-slate-700 mb-1"
+                >
+                  Nhắc lại sau (phút)
+                </label>
+                <input
+                  id="reminder-repeat-after"
+                  type="text"
+                  inputMode="numeric"
+                  value={repeatAfterInput}
+                  onChange={(e) => {
+                    setRepeatAfterInput(sanitizeDigits(e.target.value, 2));
+                    if (formError) setFormError(null);
+                  }}
+                  placeholder="0"
+                  className="w-full h-11 px-3.5 text-sm font-semibold font-mono-num bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-[#E85627]"
+                />
+                <div className="mt-1 text-[11px] text-slate-500">
+                  Tối đa 60 · tự dừng sau 1 giờ
+                </div>
               </div>
-            </div>
+            )}
           </div>
 
           {/* Optional Note */}
@@ -859,34 +1131,72 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
       {/* Reminder List */}
       {activeReminders.length === 0 ? (
         <div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-xs text-slate-500">
-          Chưa có nhắc nhở nào. Bấm "Tạo nhắc nhở" để đặt lịch hằng tuần.
+          Chưa có nhắc nhở nào. Bấm "Tạo nhắc nhở" để đặt lịch hằng tuần hoặc hằng tháng.
         </div>
       ) : (
         <div className="space-y-2.5">
           {activeReminders.map((rem) => {
             const sched = normalizeReminderSchedule(rem);
+            const isMonthly = sched.repeat === 'monthly';
             const t12 = to12Hour(sched.hour24, sched.minute);
             const clockMain = `${String(t12.hour12).padStart(2, '0')}:${String(
               t12.minute
             ).padStart(2, '0')}`;
             const offsetLabel = getTimezoneShortOffset(sched.timezone, new Date(nowTick));
             const nextPush = rem.enabled ? getNextPushInfo(rem, nowTick) : null;
+            const monthlyHistory = isMonthly
+              ? getMonthlyHistoryForReminder(monthlyCompletions, rem.id)
+              : [];
+            const nowParts = getZonedParts(nowTick, sched.timezone);
+            const currentMonthKey = `${nowParts.year}-${String(nowParts.month).padStart(2, '0')}`;
+            const currentMonthLocalRecord = isMonthly
+              ? monthlyCompletions[rem.id]?.[currentMonthKey]
+              : undefined;
+            const monthlyStatus = isMonthly
+              ? getMonthlyReminderStatus(rem, nowTick, Boolean(currentMonthLocalRecord))
+              : null;
+            const effectiveDayThisMonth = isMonthly
+              ? getEffectiveDayInMonth(nowParts.year, nowParts.month, sched.monthDay)
+              : 1;
+            const isHighlighted = highlightedId === rem.id;
+            const isHistoryOpen = Boolean(expandedHistoryIds[rem.id]);
+
             const countdownLabel = !rem.enabled
               ? 'Đang tắt'
+              : isMonthly && monthlyStatus
+              ? monthlyStatus.state === 'completed'
+                ? `Đã xong ${formatMonthKeyLabel(monthlyStatus.monthKey)}`
+                : monthlyStatus.state === 'overdue'
+                ? `Quá hạn ${monthlyStatus.daysOverdue} ngày · không báo nữa`
+                : monthlyStatus.state === 'due_today'
+                ? nextPush && nextPush.kind === 'due' && nextPush.occKey === monthlyStatus.currentOccKey
+                  ? `Hôm nay · ${getNextPushLabel(nextPush, nowTick)}`
+                  : 'Đến hạn hôm nay'
+                : `Còn ${monthlyStatus.daysUntilDue} ngày (${String(monthlyStatus.effectiveDay).padStart(2, '0')}/${String(nowParts.month).padStart(2, '0')})`
               : nextPush
               ? getNextPushLabel(nextPush, nowTick)
               : 'Chưa chọn ngày';
-            const inRepeatWindow = Boolean(rem.enabled && nextPush?.kind === 'repeat');
-            const activeOccKey = getActiveSessionOccKey(rem, nowTick);
-            const dismissedTodayOccKey = getDismissedTodayOccKey(rem, nowTick);
+
+            const inRepeatWindow = Boolean(!isMonthly && rem.enabled && nextPush?.kind === 'repeat');
+            const activeOccKey = !isMonthly ? getActiveSessionOccKey(rem, nowTick) : null;
+            const dismissedTodayOccKey = !isMonthly ? getDismissedTodayOccKey(rem, nowTick) : null;
             const isForeignTz = sched.timezone !== deviceTimezone;
 
             return (
               <div
                 key={rem.id}
-                className={`bg-white rounded-xl border p-3.5 shadow-2xs transition-opacity space-y-2 ${
-                  !rem.enabled
+                ref={(el) => {
+                  cardRefs.current[rem.id] = el;
+                }}
+                className={`bg-white rounded-xl border p-3.5 shadow-2xs transition-all space-y-2 ${
+                  isHighlighted
+                    ? 'ring-2 ring-[#E85627] border-[#E85627] bg-[#FFF8F5]/40'
+                    : !rem.enabled
                     ? 'border-slate-200/70 opacity-60'
+                    : isMonthly && monthlyStatus?.state === 'completed'
+                    ? 'border-emerald-200 bg-emerald-50/20'
+                    : isMonthly && monthlyStatus?.state === 'overdue'
+                    ? 'border-amber-200 bg-amber-50/20'
                     : inRepeatWindow
                     ? 'border-rose-200 bg-rose-50/20'
                     : 'border-slate-200'
@@ -902,7 +1212,47 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0">
-                    {activeOccKey ? (
+                    {isMonthly && monthlyStatus ? (
+                      monthlyStatus.isMonthDone ? (
+                        <div className="inline-flex items-center gap-1">
+                          <span className="inline-flex items-center gap-1 h-7 px-2.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-bold whitespace-nowrap">
+                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                            <span>Đã xong T{nowParts.month}</span>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              undoMonthlyCompletion(rem.id, monthlyStatus.monthKey)
+                            }
+                            aria-label="Bỏ tích hoàn thành tháng này"
+                            title="Bỏ tích · đặt lại chưa xong tháng này"
+                            className="w-7 h-7 inline-flex items-center justify-center rounded-full border border-slate-200 bg-white text-slate-400 hover:text-[#E85627] hover:border-[#FAD4C5] hover:bg-[#FFF3EE] cursor-pointer transition-colors shrink-0"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            openMonthlyCompleteModal(
+                              rem,
+                              monthlyStatus.monthKey,
+                              monthlyStatus.currentOccKey
+                            )
+                          }
+                          className={`inline-flex items-center gap-1 h-7 px-2.5 rounded-full text-[11px] font-bold whitespace-nowrap cursor-pointer transition-colors ${
+                            monthlyStatus.state === 'due_today' ||
+                            monthlyStatus.state === 'overdue'
+                              ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs'
+                              : 'bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700'
+                          }`}
+                        >
+                          <Check className="w-3.5 h-3.5 stroke-[2.5] shrink-0" />
+                          <span>Tích xong</span>
+                        </button>
+                      )
+                    ) : activeOccKey ? (
                       <button
                         type="button"
                         onClick={() => dismissCurrentOccurrence(rem.id, activeOccKey)}
@@ -952,12 +1302,18 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
                   </div>
                 </div>
 
-                {/* Row 2: Live Countdown Badge + Action Icons aligned straight below switch */}
+                {/* Row 2: Status / Countdown + Action Icons */}
                 <div className="flex items-center justify-between gap-2">
                   <span
                     className={`px-2 py-0.5 rounded-md text-[11px] font-bold font-mono-num truncate ${
                       !rem.enabled
                         ? 'bg-slate-100 text-slate-500'
+                        : isMonthly && monthlyStatus?.state === 'completed'
+                        ? 'bg-emerald-100/80 text-emerald-800'
+                        : isMonthly && monthlyStatus?.state === 'overdue'
+                        ? 'bg-amber-100 text-amber-800'
+                        : isMonthly && monthlyStatus?.state === 'due_today'
+                        ? 'bg-[#FFF3EE] text-[#C94218]'
                         : !nextPush
                         ? 'bg-slate-100 text-slate-500'
                         : nextPush.kind === 'repeat'
@@ -971,6 +1327,26 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
                   </span>
 
                   <div className="flex items-center gap-0.5 shrink-0">
+                    {isMonthly && monthlyHistory.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedHistoryIds((prev) => ({
+                            ...prev,
+                            [rem.id]: !prev[rem.id],
+                          }))
+                        }
+                        className={`px-2 h-7 text-[11px] font-semibold inline-flex items-center gap-1 rounded-lg cursor-pointer ${
+                          isHistoryOpen
+                            ? 'bg-slate-200 text-slate-800'
+                            : 'text-slate-500 hover:bg-slate-100 hover:text-slate-800'
+                        }`}
+                        title="Xem lịch sử hoàn thành theo tháng"
+                      >
+                        <History className="w-3.5 h-3.5" />
+                        <span>{monthlyHistory.length}</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => downloadReminderIcs(rem)}
@@ -1004,24 +1380,77 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
                     {rem.title}
                   </div>
 
-                  {/* Weekday Strip */}
-                  <div className="flex items-center gap-1 flex-wrap">
-                    {WEEKDAY_OPTIONS.map((day) => {
-                      const active = sched.weekdays.includes(day.value);
-                      return (
-                        <span
-                          key={day.value}
-                          className={`w-6 h-6 inline-flex items-center justify-center rounded-md text-[10px] font-bold ${
-                            active
-                              ? 'bg-[#FFF3EE] text-[#C94218]'
-                              : 'text-slate-300 bg-slate-50'
-                          }`}
+                  {/* Schedule Strip */}
+                  {isMonthly ? (
+                    <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#FFF3EE] text-[#C94218]">
+                        <CalendarDays className="w-3 h-3" />
+                        Hàng tháng · Ngày {sched.monthDay}
+                        {effectiveDayThisMonth !== sched.monthDay
+                          ? ` (tháng ${nowParts.month}: ngày ${effectiveDayThisMonth})`
+                          : ''}
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-1 flex-wrap">
+                      {WEEKDAY_OPTIONS.map((day) => {
+                        const active = sched.weekdays.includes(day.value);
+                        return (
+                          <span
+                            key={day.value}
+                            className={`w-6 h-6 inline-flex items-center justify-center rounded-md text-[10px] font-bold ${
+                              active
+                                ? 'bg-[#FFF3EE] text-[#C94218]'
+                                : 'text-slate-300 bg-slate-50'
+                            }`}
+                          >
+                            {day.short}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {/* Recorded Completion Summary for Current Month */}
+                  {isMonthly && currentMonthLocalRecord && (
+                    <div className="text-[11px] text-emerald-800 bg-emerald-50 border border-emerald-200/70 rounded-lg px-2.5 py-1.5 leading-snug">
+                      Đã ghi nhận{' '}
+                      {new Intl.DateTimeFormat('vi-VN', {
+                        day: '2-digit',
+                        month: '2-digit',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      }).format(new Date(currentMonthLocalRecord.completedAt))}
+                      {currentMonthLocalRecord.amount
+                        ? ` · ${formatExactCurrencyVND(currentMonthLocalRecord.amount)}`
+                        : ''}
+                      {currentMonthLocalRecord.note ? ` · ${currentMonthLocalRecord.note}` : ''}
+                    </div>
+                  )}
+
+                  {/* Expandable Monthly Completion History */}
+                  {isMonthly && isHistoryOpen && monthlyHistory.length > 0 && (
+                    <div className="rounded-lg border border-slate-200 bg-slate-50 divide-y divide-slate-200/70 overflow-hidden">
+                      {monthlyHistory.slice(0, 12).map((entry) => (
+                        <div
+                          key={entry.monthKey}
+                          className="px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px]"
                         >
-                          {day.short}
-                        </span>
-                      );
-                    })}
-                  </div>
+                          <div className="min-w-0">
+                            <span className="font-bold text-slate-800">
+                              {formatMonthKeyLabel(entry.monthKey)}
+                            </span>
+                            {entry.note && (
+                              <span className="text-slate-500"> · {entry.note}</span>
+                            )}
+                          </div>
+                          <div className="font-mono-num text-emerald-700 font-semibold shrink-0">
+                            {entry.amount ? formatExactCurrencyVND(entry.amount) : 'Đã xong'}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
 
                   {/* Schedule Details */}
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
@@ -1035,7 +1464,7 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
                         Báo trước {sched.leadMinutes}p
                       </span>
                     )}
-                    {sched.repeatAfterMinutes > 0 && (
+                    {!isMonthly && sched.repeatAfterMinutes > 0 && (
                       <span className="inline-flex items-center gap-1">
                         <RotateCw className="w-3 h-3 text-[#E85627]" />
                         Nhắc lại mỗi {sched.repeatAfterMinutes}p (tối đa 1g)
@@ -1050,6 +1479,91 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* Monthly Completion Modal (Optional Actual Amount + Short Note) */}
+      {completionModal && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-3"
+          onClick={() => setCompletionModal(null)}
+        >
+          <form
+            onSubmit={confirmMonthlyCompletion}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm bg-white rounded-2xl border border-slate-200 shadow-xl p-4 space-y-3"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-sm font-extrabold text-slate-900 leading-snug">
+                  Hoàn thành {formatMonthKeyLabel(completionModal.monthKey)}
+                </div>
+                <div className="text-xs text-slate-500 mt-0.5 truncate">
+                  {completionModal.reminder.title}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCompletionModal(null)}
+                aria-label="Đóng"
+                className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div>
+              <label
+                htmlFor="monthly-complete-amount"
+                className="block text-xs font-semibold text-slate-700 mb-1"
+              >
+                Số tiền thực tế (tuỳ chọn)
+              </label>
+              <input
+                id="monthly-complete-amount"
+                type="text"
+                inputMode="numeric"
+                value={completionAmountInput}
+                onChange={(e) => setCompletionAmountInput(formatInputNumber(e.target.value))}
+                placeholder="VD: 2.500.000"
+                className="w-full h-11 px-3.5 text-sm font-bold font-mono-num bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-[#E85627]"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="monthly-complete-note"
+                className="block text-xs font-semibold text-slate-700 mb-1"
+              >
+                Ghi chú ngắn (tuỳ chọn)
+              </label>
+              <input
+                id="monthly-complete-note"
+                type="text"
+                value={completionNoteInput}
+                onChange={(e) => setCompletionNoteInput(e.target.value)}
+                placeholder="VD: Đã chuyển khoản SHB..."
+                className="w-full h-11 px-3.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-[#E85627]"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setCompletionModal(null)}
+                className="h-10 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold cursor-pointer"
+              >
+                Hủy
+              </button>
+              <button
+                type="submit"
+                className="h-10 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+              >
+                <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                <span>Xác nhận đã xong</span>
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>

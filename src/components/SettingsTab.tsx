@@ -22,6 +22,7 @@ import {
   X,
   Upload,
   Loader2,
+  CalendarClock,
 } from 'lucide-react';
 import { AppSettings, FundRule } from '../types';
 import { HubData } from '../types/hub';
@@ -35,6 +36,7 @@ import { compressImageFile, saveLoginBackgroundFromFile } from '../utils/imageUt
 import { FundIcon } from './FundIcon';
 import { PinModal } from './hub/PinModal';
 import { AuthErrorKind, AuthErrorNotice } from './AuthErrorNotice';
+import { MonthlyPresetsSettings } from './MonthlyPresetsSettings';
 
 interface SettingsTabProps {
   settings: AppSettings;
@@ -57,9 +59,10 @@ interface SettingsTabProps {
   onChangeLoginBg: (nextUrl: string) => boolean;
   onGoogleSignIn: () => Promise<void>;
   onSignOut: () => Promise<void>;
+  navigationRequest?: { view: 'monthlyPresets'; nonce: number } | null;
 }
 
-type SubView = 'root' | 'defaults' | 'security' | 'trash';
+type SubView = 'root' | 'defaults' | 'security' | 'trash' | 'monthlyPresets';
 type ActiveModal =
   | null
   | 'profile'
@@ -104,10 +107,17 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   onChangeLoginBg,
   onGoogleSignIn,
   onSignOut,
+  navigationRequest,
 }) => {
-  const [subView, setSubView] = useState<SubView>('root');
+  const [subView, setSubView] = useState<SubView>(navigationRequest?.view || 'root');
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
   const [toast, setToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (navigationRequest?.view) {
+      setSubView(navigationRequest.view);
+    }
+  }, [navigationRequest]);
 
   // Defaults sub-view state
   const [houseRentInput, setHouseRentInput] = useState<string>(
@@ -553,6 +563,20 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
 
                 <button
                   type="button"
+                  onClick={() => navigateSubView('monthlyPresets')}
+                  className="w-full px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-slate-50 active:bg-slate-100/80 transition-colors cursor-pointer text-left"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <CalendarClock className="w-5 h-5 text-slate-600 shrink-0" />
+                    <span className="text-sm font-medium text-slate-800 truncate">
+                      Mẫu nhắc nhở hàng tháng
+                    </span>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => navigateSubView('trash')}
                   className="w-full px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-slate-50 active:bg-slate-100/80 transition-colors cursor-pointer text-left"
                 >
@@ -873,6 +897,19 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                 )}
               </div>
             </div>
+          </motion.div>
+        )}
+
+        {/* LEVEL 2: Monthly Reminder Presets */}
+        {subView === 'monthlyPresets' && (
+          <motion.div
+            key="settings-monthly-presets"
+            initial={{ opacity: 0, x: 14 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: 14 }}
+            transition={{ duration: 0.16 }}
+          >
+            <MonthlyPresetsSettings onBack={() => navigateSubView('root')} />
           </motion.div>
         )}
 

@@ -20,6 +20,8 @@ export interface SyncedReminder {
   id: string;
   title: string;
   note?: string;
+  repeat?: 'weekly' | 'monthly';
+  monthDay?: number; // 1..31 for monthly reminders
   remindAt: string; // HH:mm in timezone
   timezone: string;
   weekdays: number[]; // unique 0..6, ordered Mon..Sun
@@ -35,6 +37,7 @@ export interface ServerPushNotification {
   title: string;
   body: string;
   tag: string;
+  repeat?: 'weekly' | 'monthly';
 }
 
 interface ZonedParts {
@@ -104,6 +107,15 @@ export function sanitizeReminders(raw: unknown): SyncedReminder[] {
     const rawTz = typeof obj.timezone === 'string' ? obj.timezone.trim() : '';
     const timezone = isValidTimezone(rawTz) ? rawTz : 'Asia/Ho_Chi_Minh';
 
+    const rawRepeat = typeof obj.repeat === 'string' ? obj.repeat.trim().toLowerCase() : 'weekly';
+    const isMonthly = rawRepeat === 'monthly';
+    const monthDayRaw = typeof obj.monthDay === 'number' ? obj.monthDay : Number(obj.monthDay);
+    const monthDay =
+      isMonthly && Number.isFinite(monthDayRaw)
+        ? Math.min(31, Math.max(1, Math.floor(monthDayRaw)))
+        : undefined;
+    if (isMonthly && !monthDay) continue;
+
     const daySet = new Set<number>();
     if (Array.isArray(obj.weekdays)) {
       for (const v of obj.weekdays) {
@@ -113,8 +125,8 @@ export function sanitizeReminders(raw: unknown): SyncedReminder[] {
         }
       }
     }
-    const weekdays = WEEKDAY_ORDER.filter((d) => daySet.has(d));
-    if (weekdays.length === 0) continue;
+    const weekdays = isMonthly ? [0] : WEEKDAY_ORDER.filter((d) => daySet.has(d));
+    if (!isMonthly && weekdays.length === 0) continue;
 
     const leadRaw = typeof obj.leadMinutes === 'number' ? obj.leadMinutes : Number(obj.leadMinutes);
     const leadMinutes = Number.isFinite(leadRaw)
@@ -125,7 +137,9 @@ export function sanitizeReminders(raw: unknown): SyncedReminder[] {
       typeof obj.repeatAfterMinutes === 'number'
         ? obj.repeatAfterMinutes
         : Number(obj.repeatAfterMinutes);
-    const repeatAfterMinutes = Number.isFinite(repRaw)
+    const repeatAfterMinutes = isMonthly
+      ? 0
+      : Number.isFinite(repRaw)
       ? Math.min(MAX_REPEAT_AFTER_MINUTES, Math.max(0, Math.floor(repRaw)))
       : 0;
 
@@ -138,6 +152,8 @@ export function sanitizeReminders(raw: unknown): SyncedReminder[] {
       id,
       title,
       ...(note ? { note } : {}),
+      repeat: isMonthly ? 'monthly' : 'weekly',
+      ...(isMonthly && monthDay ? { monthDay } : {}),
       remindAt: parsedTime.timeStr,
       timezone,
       weekdays,
@@ -151,7 +167,8 @@ export function sanitizeReminders(raw: unknown): SyncedReminder[] {
 }
 
 export function reminderScheduleFingerprint(rem: SyncedReminder): string {
-  return `${rem.remindAt}|${rem.timezone}|${rem.weekdays.join(',')}|${rem.leadMinutes}|${rem.repeatAfterMinutes}`;
+  const mode = rem.repeat === 'monthly' ? `M${rem.monthDay || 1}` : `W${rem.weekdays.join(',')}`;
+  return `${rem.remindAt}|${rem.timezone}|${mode}|${rem.leadMinutes}|${rem.repeatAfterMinutes}`;
 }
 
 export function pruneFiredMap(raw: unknown, nowMs: number): Record<string, number> {
@@ -277,28 +294,52 @@ export function collectDueServerNotifications(
 
   for (const rem of reminders) {
     const parsedTime = parseTimeOfDay(rem.remindAt);
-    if (!parsedTime || rem.weekdays.length === 0) continue;
+    const isMonthly = rem.repeat === 'monthly';
+    if (!parsedTime || (!isMonthly && rem.weekdays.length === 0)) continue;
 
     const { hour24, minute, timeStr } = parsedTime;
     const weekdaySet = new Set(rem.weekdays);
     const nowParts = getZonedParts(nowMs, rem.timezone);
     const baseUtcDay = Date.UTC(nowParts.year, nowParts.month - 1, nowParts.day, 12, 0, 0);
     const leadMs = rem.leadMinutes * 60_000;
-    const repeatMs = rem.repeatAfterMinutes * 60_000;
+    const repeatMs = isMonthly ? 0 : rem.repeatAfterMinutes * 60_000;
     const timeLabel = formatTime12h(hour24, minute);
     const noteSuffix = rem.note ? ` — ${rem.note}` : '';
 
-    for (let offset = -1; offset <= 2; offset += 1) {
-      const probe = new Date(baseUtcDay + offset * 86_400_000);
-      const y = probe.getUTCFullYear();
-      const m = probe.getUTCMonth() + 1;
-      const d = probe.getUTCDate();
-      const wd = probe.getUTCDay();
-      if (!weekdaySet.has(wd)) continue;
+    const candidateDates: Array<{ y: number; m: number; d: number }> = [];
+    if (isMonthly) {
+      const targetDay = Math.min(31, Math.max(1, Math.floor(rem.monthDay || 1)));
+      for (let monthOffset = -1; monthOffset <= 1; monthOffset += 1) {
+        const ref = new Date(Date.UTC(nowParts.year, nowParts.month - 1 + monthOffset, 1));
+        const y = ref.getUTCFullYear();
+        const m = ref.getUTCMonth() + 1;
+        const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
+        candidateDates.push({ y, m, d: Math.min(targetDay, daysInMonth) });
+      }
+    } else {
+      for (let offset = -1; offset <= 2; offset += 1) {
+        const probe = new Date(baseUtcDay + offset * 86_400_000);
+        if (!weekdaySet.has(probe.getUTCDay())) continue;
+        candidateDates.push({
+          y: probe.getUTCFullYear(),
+          m: probe.getUTCMonth() + 1,
+          d: probe.getUTCDate(),
+        });
+      }
+    }
 
+    for (const { y, m, d } of candidateDates) {
       const scheduledMs = zonedWallTimeToUtcMs(y, m, d, hour24, minute, rem.timezone);
-      const occKey = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}@${timeStr}`;
+      const monthKey = `${y}-${String(m).padStart(2, '0')}`;
+      const occKey = `${monthKey}-${String(d).padStart(2, '0')}@${timeStr}`;
       if (rem.lastNotifiedFor === `done:${occKey}`) continue;
+      if (
+        isMonthly &&
+        rem.lastNotifiedFor?.startsWith('done:') &&
+        rem.lastNotifiedFor.slice(5).startsWith(`${monthKey}-`)
+      ) {
+        continue;
+      }
 
       const preKey = `pre:${rem.id}:${occKey}`;
       const dueKey = `due:${rem.id}:${occKey}`;
@@ -344,6 +385,7 @@ export function collectDueServerNotifications(
                   ? `Đến giờ hẹn (${timeLabel})${noteSuffix}`
                   : `Lúc ${timeLabel} (trễ ${elapsedMins} phút)${noteSuffix}`,
               tag: latestKey,
+              repeat: 'weekly',
             });
           }
         } else if (elapsed <= DUE_GRACE_MS) {
@@ -355,8 +397,11 @@ export function collectDueServerNotifications(
               occKey,
               stage: 'due',
               title: rem.title,
-              body: `Đến giờ hẹn (${timeLabel})${noteSuffix}`,
+              body: isMonthly
+                ? `Nhắc định kỳ ngày ${d}/${m} (${timeLabel})${noteSuffix}`
+                : `Đến giờ hẹn (${timeLabel})${noteSuffix}`,
               tag: dueKey,
+              repeat: isMonthly ? 'monthly' : 'weekly',
             });
           }
         }
@@ -372,6 +417,7 @@ export function collectDueServerNotifications(
             title: `Sắp đến giờ (${minsLeft}p nữa): ${rem.title}`,
             body: `Lúc ${timeLabel}${noteSuffix}`,
             tag: preKey,
+            repeat: isMonthly ? 'monthly' : 'weekly',
           });
         }
       }

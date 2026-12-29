@@ -73,7 +73,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
         title: 'Thử đẩy nền · Hũ Tài Chính',
         body: 'Kết nối máy chủ đẩy thành công! Nhắc nhở sẽ báo kể cả khi tắt màn hình.',
         tag: `test_bg_${Date.now()}`,
-        url: '/',
+        url: '/?tab=hub&section=reminders',
       },
       req
     );

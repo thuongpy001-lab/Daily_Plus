@@ -1,4 +1,10 @@
 import {
+  clampMonthDay,
+  encodeMonthlyRemindAt,
+  normalizeTimeHHMM,
+  parseMonthlyRemindAt,
+} from './monthlyReminders';
+import {
   collection,
   deleteDoc,
   doc,
@@ -467,12 +473,19 @@ export const remindersCodec: CollectionCodec<ReminderItem> = {
   serialize: (item) => {
     const nowIso = new Date().toISOString();
     const repeat: ReminderRepeat = VALID_REPEATS.includes(item.repeat) ? item.repeat : 'weekly';
-    const remindAt = clampNonEmptyStr(item.remindAt, 40, '09:00');
-    const weekdays = normalizeWeekdays(item.weekdays, remindAt).slice(0, 7);
+    const isMonthly = repeat === 'monthly';
+    const rawRemindAt = clampNonEmptyStr(item.remindAt, 40, '09:00');
+    const parsedMonthly = parseMonthlyRemindAt(rawRemindAt);
+    const resolvedTime = parsedMonthly ? parsedMonthly.timeStr : normalizeTimeHHMM(rawRemindAt, '09:00');
+    const monthDay = clampMonthDay(item.monthDay ?? parsedMonthly?.monthDay ?? 1, 1);
+    const remindAt = isMonthly ? encodeMonthlyRemindAt(monthDay, resolvedTime) : rawRemindAt;
+    const weekdays = isMonthly
+      ? [0]
+      : normalizeWeekdays(item.weekdays, rawRemindAt).slice(0, 7);
     const leadMinutes = Math.floor(clampNum(item.leadMinutes, 0, 10080, 0));
-    const repeatAfterMinutes = Math.floor(
-      clampNum(item.repeatAfterMinutes, 0, MAX_REPEAT_AFTER_MINUTES, 0)
-    );
+    const repeatAfterMinutes = isMonthly
+      ? 0
+      : Math.floor(clampNum(item.repeatAfterMinutes, 0, MAX_REPEAT_AFTER_MINUTES, 0));
     return {
       createOnly: {
         clientCreatedAt: clampStr(item.createdAt, 64, nowIso),
@@ -494,17 +507,22 @@ export const remindersCodec: CollectionCodec<ReminderItem> = {
   },
   deserialize: (id, data) => {
     const deletedAt = clampNum(data.deletedAt, 0, Number.MAX_SAFE_INTEGER, 0);
-    const repeat = VALID_REPEATS.includes(data.repeat as ReminderRepeat)
+    const rawRepeat = VALID_REPEATS.includes(data.repeat as ReminderRepeat)
       ? (data.repeat as ReminderRepeat)
       : 'weekly';
-    const remindAt = clampNonEmptyStr(data.remindAt, 40, '09:00');
+    const rawRemindAt = clampNonEmptyStr(data.remindAt, 40, '09:00');
+    const parsedMonthly = parseMonthlyRemindAt(rawRemindAt);
+    const isMonthly = rawRepeat === 'monthly' || Boolean(parsedMonthly);
+    const repeat: ReminderRepeat = isMonthly ? 'monthly' : rawRepeat;
+    const remindAt = parsedMonthly ? parsedMonthly.timeStr : rawRemindAt;
+    const monthDay = isMonthly ? clampMonthDay(parsedMonthly?.monthDay ?? 1, 1) : undefined;
     const note = clampStr(data.note, 500, '');
     const lastNotifiedFor = clampStr(data.lastNotifiedFor, 40, '');
     const timezone = clampStr(data.timezone, 64, '');
-    const weekdays = normalizeWeekdays(data.weekdays, remindAt).slice(0, 7);
-    const repeatAfterMinutes = Math.floor(
-      clampNum(data.repeatAfterMinutes, 0, MAX_REPEAT_AFTER_MINUTES, 0)
-    );
+    const weekdays = isMonthly ? [] : normalizeWeekdays(data.weekdays, rawRemindAt).slice(0, 7);
+    const repeatAfterMinutes = isMonthly
+      ? 0
+      : Math.floor(clampNum(data.repeatAfterMinutes, 0, MAX_REPEAT_AFTER_MINUTES, 0));
     return {
       id,
       title: clampNonEmptyStr(data.title, 200, 'Nhắc nhở'),
@@ -513,6 +531,7 @@ export const remindersCodec: CollectionCodec<ReminderItem> = {
       leadMinutes: Math.floor(clampNum(data.leadMinutes, 0, 10080, 0)),
       repeatAfterMinutes,
       weekdays,
+      ...(monthDay ? { monthDay } : {}),
       ...(timezone ? { timezone } : {}),
       repeat,
       enabled: Boolean(data.enabled),

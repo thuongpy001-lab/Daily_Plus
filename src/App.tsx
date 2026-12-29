@@ -14,7 +14,7 @@ import { AllocateTab } from './components/AllocateTab';
 import { HistoryTab } from './components/HistoryTab';
 import { BudgetTab } from './components/BudgetTab';
 import { SettingsTab } from './components/SettingsTab';
-import { PersonalHubTab } from './components/hub/PersonalHubTab';
+import { HubNavigationRequest, PersonalHubTab } from './components/hub/PersonalHubTab';
 import { LoginScreen } from './components/LoginScreen';
 import { PreLoginSplash } from './components/PreLoginSplash';
 import { AuthErrorKind } from './components/AuthErrorNotice';
@@ -273,7 +273,31 @@ function mapAuthErrorToVietnamese(
 }
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<ActiveTab>('allocate');
+  const [activeTab, setActiveTab] = useState<ActiveTab>(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('tab') === 'hub') return 'hub';
+    } catch {
+      // ignore
+    }
+    return 'allocate';
+  });
+  const [hubNavRequest, setHubNavRequest] = useState<HubNavigationRequest | null>(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('tab') === 'hub' && params.get('section') === 'reminders') {
+        const rid = params.get('reminderId') || undefined;
+        return { section: 'reminders', reminderId: rid, nonce: Date.now() };
+      }
+    } catch {
+      // ignore
+    }
+    return null;
+  });
+  const [settingsNavRequest, setSettingsNavRequest] = useState<{
+    view: 'monthlyPresets';
+    nonce: number;
+  } | null>(null);
   const [isHistoryExpandedView, setIsHistoryExpandedView] = useState(false);
 
   // Auth & gate state
@@ -893,11 +917,34 @@ export default function App() {
     [updateHubData]
   );
 
-  // Immediately capture cold-start notification tap acks (URL query param + SW cache) before auth/Firestore finishes
+  // Immediately capture cold-start notification tap acks + deep-link query params before auth/Firestore finishes
   useEffect(() => {
     const urlAck = consumeAckFromUrlParams();
     if (urlAck) {
       applyAckedOccurrences([urlAck]);
+    }
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.has('tab') || params.has('section') || params.has('reminderId')) {
+        if (params.get('tab') === 'hub') {
+          setActiveTab('hub');
+          if (params.get('section') === 'reminders') {
+            setHubNavRequest({
+              section: 'reminders',
+              reminderId: params.get('reminderId') || undefined,
+              nonce: Date.now(),
+            });
+          }
+        }
+        params.delete('tab');
+        params.delete('section');
+        params.delete('reminderId');
+        const nextSearch = params.toString();
+        const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
+        window.history.replaceState(null, '', nextUrl);
+      }
+    } catch {
+      // ignore
     }
     void syncAckedOccurrencesFromSwCache().then((acks) => {
       if (acks.length > 0) applyAckedOccurrences(acks);
@@ -913,6 +960,14 @@ export default function App() {
         applyAckedOccurrences([{ reminderId: detail.reminderId, occKey: detail.occKey }]);
       }
     };
+    const onNotifOpenReminders = (event: Event) => {
+      const detail = (event as CustomEvent<{ reminderId?: unknown }>).detail;
+      const reminderId =
+        detail && typeof detail.reminderId === 'string' ? detail.reminderId : undefined;
+      setActiveTab('hub');
+      setIsHistoryExpandedView(false);
+      setHubNavRequest({ section: 'reminders', reminderId, nonce: Date.now() });
+    };
     const onNotifReset = (event: Event) => {
       const detail = (event as CustomEvent<{ reminderId?: unknown }>).detail;
       if (detail && typeof detail.reminderId === 'string') {
@@ -920,9 +975,11 @@ export default function App() {
       }
     };
     window.addEventListener('qltc:notif_ack', onNotifAck);
+    window.addEventListener('qltc:notif_open_reminders', onNotifOpenReminders);
     window.addEventListener('qltc:notif_reset', onNotifReset);
     return () => {
       window.removeEventListener('qltc:notif_ack', onNotifAck);
+      window.removeEventListener('qltc:notif_open_reminders', onNotifOpenReminders);
       window.removeEventListener('qltc:notif_reset', onNotifReset);
     };
   }, [applyAckedOccurrences]);
@@ -951,6 +1008,14 @@ export default function App() {
         typeof msg.occKey === 'string'
       ) {
         applyAckedOccurrences([{ reminderId: msg.reminderId, occKey: msg.occKey }]);
+      } else if (msg.type === 'PUSH_OPEN_REMINDERS') {
+        setActiveTab('hub');
+        setIsHistoryExpandedView(false);
+        setHubNavRequest({
+          section: 'reminders',
+          reminderId: typeof msg.reminderId === 'string' ? msg.reminderId : undefined,
+          nonce: Date.now(),
+        });
       }
     };
 
@@ -1038,6 +1103,7 @@ export default function App() {
           void sendLockScreenNotification(item.title, item.body, item.tag, {
             reminderId: item.reminderId,
             occKey: item.occKey,
+            repeat: item.repeat,
           });
         }
       } finally {
@@ -1391,6 +1457,11 @@ export default function App() {
               <PersonalHubTab
                 hubData={hubData}
                 onUpdateHubData={updateHubData}
+                navigationRequest={hubNavRequest}
+                onOpenMonthlyPresetSettings={() => {
+                  setActiveTab('settings');
+                  setSettingsNavRequest({ view: 'monthlyPresets', nonce: Date.now() });
+                }}
               />
             </motion.div>
           )}
@@ -1424,6 +1495,7 @@ export default function App() {
                 onChangeLoginBg={handleChangeLoginBg}
                 onGoogleSignIn={handleGoogleSignIn}
                 onSignOut={handleSignOut}
+                navigationRequest={settingsNavRequest}
               />
             </motion.div>
           )}

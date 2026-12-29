@@ -42,16 +42,33 @@ export interface ReminderItem {
   id: string;
   title: string;
   note?: string;
-  remindAt: string; // "HH:mm" in `timezone` (legacy "YYYY-MM-DDTHH:mm" also supported)
+  remindAt: string; // "HH:mm" in `timezone` (monthly encodes "M05@09:00" in cloud; legacy "YYYY-MM-DDTHH:mm" also supported)
   leadMinutes: number; // 0 = no pre-alert
-  repeatAfterMinutes?: number; // 0 = disabled, 1..60 = re-push every N min up to 1h
+  repeatAfterMinutes?: number; // 0 = disabled, 1..60 = re-push every N min up to 1h (weekly only)
   weekdays?: number[]; // 0=CN, 1=T2..6=T7
+  monthDay?: number; // 1..31 for monthly reminders
   timezone?: string; // IANA timezone e.g. "Asia/Ho_Chi_Minh"
   repeat: ReminderRepeat;
   enabled: boolean;
-  lastNotifiedFor?: string; // e.g. "done:YYYY-MM-DD@HH:mm" when user dismisses repeat
+  lastNotifiedFor?: string; // e.g. "done:YYYY-MM-DD@HH:mm" when user dismisses occurrence
   createdAt: string;
   deletedAt?: number;
+}
+
+export interface MonthlyPresetItem {
+  id: string;
+  title: string;
+  monthDay: number; // 1..31
+  remindAt: string; // "HH:mm"
+  defaultAmount?: number; // Optional suggested VND amount
+  note?: string;
+}
+
+export interface MonthlyCompletionRecord {
+  monthKey: string; // "YYYY-MM"
+  completedAt: string; // ISO string
+  amount?: number; // Actual VND amount paid (optional)
+  note?: string; // Optional short note
 }
 
 export interface QuizQuestion {

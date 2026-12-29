@@ -1,20 +1,43 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { CalendarDays, BellRing, FolderOpen } from 'lucide-react';
 import { HubData, HubSection } from '../../types/hub';
 import { NotesCalendarModule } from './NotesCalendarModule';
 import { RemindersModule } from './RemindersModule';
 import { DocsVaultModule } from './DocsVaultModule';
 
+export interface HubNavigationRequest {
+  section: HubSection;
+  reminderId?: string;
+  nonce: number;
+}
+
 interface PersonalHubTabProps {
   hubData: HubData;
   onUpdateHubData: (updater: (prev: HubData) => HubData) => void;
+  navigationRequest?: HubNavigationRequest | null;
+  onOpenMonthlyPresetSettings?: () => void;
 }
 
 export const PersonalHubTab: React.FC<PersonalHubTabProps> = ({
   hubData,
   onUpdateHubData,
+  navigationRequest,
+  onOpenMonthlyPresetSettings,
 }) => {
-  const [section, setSection] = useState<HubSection>('notes');
+  const [section, setSection] = useState<HubSection>(navigationRequest?.section || 'notes');
+  const [focusReminder, setFocusReminder] = useState<{ id: string; nonce: number } | null>(
+    navigationRequest?.section === 'reminders' && navigationRequest.reminderId
+      ? { id: navigationRequest.reminderId, nonce: navigationRequest.nonce }
+      : null
+  );
+
+  useEffect(() => {
+    if (!navigationRequest) return;
+    setSection(navigationRequest.section);
+    if (navigationRequest.section === 'reminders' && navigationRequest.reminderId) {
+      setFocusReminder({ id: navigationRequest.reminderId, nonce: navigationRequest.nonce });
+    }
+  }, [navigationRequest]);
 
   const tabs: { id: HubSection; label: string; icon: React.ReactNode }[] = [
     { id: 'notes', label: 'Lịch & Note', icon: <CalendarDays className="w-4 h-4 shrink-0" /> },
@@ -63,6 +86,8 @@ export const PersonalHubTab: React.FC<PersonalHubTabProps> = ({
         <RemindersModule
           reminders={hubData.reminders}
           onUpdateReminders={(reminders) => onUpdateHubData((prev) => ({ ...prev, reminders }))}
+          focusReminder={focusReminder}
+          onOpenMonthlyPresetSettings={onOpenMonthlyPresetSettings}
         />
       )}
 

@@ -84,4 +84,6 @@ export const STORAGE_KEYS = {
   LOGIN_BG: 'qltc_login_bg_v1',
   USER_AVATAR: 'qltc_user_avatar_v1',
   USER_DISPLAY_NAME: 'qltc_user_display_name_v1',
+  MONTHLY_PRESETS: 'qltc_monthly_presets_v1',
+  MONTHLY_COMPLETIONS: 'qltc_monthly_completions_v1',
 };
