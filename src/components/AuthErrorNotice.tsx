@@ -73,7 +73,7 @@ export const AuthErrorNotice: React.FC<AuthErrorNoticeProps> = ({
 
   const linkCls = isDark
     ? 'inline-flex items-center gap-1 font-bold underline text-[#F7C600] hover:text-amber-200'
-    : 'inline-flex items-center gap-1 font-bold underline text-[#C94218] hover:text-[#E85627]';
+    : 'inline-flex items-center gap-1 font-bold underline text-brand-deep hover:text-brand-primary';
 
   if (kind === 'unauthorized-domain' && hostname) {
     return (

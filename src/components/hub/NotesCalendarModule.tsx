@@ -620,8 +620,8 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
             <span
               className={`w-5 h-5 rounded-[6px] border-2 flex items-center justify-center transition-colors ${
                 item.done
-                  ? 'bg-[#E85627] border-[#E85627] text-white shadow-2xs'
-                  : 'bg-white border-slate-400 hover:border-[#E85627]'
+                  ? 'bg-brand-primary border-brand-primary text-white shadow-2xs'
+                  : 'bg-white border-slate-400 hover:border-brand-primary'
               }`}
             >
               {item.done && <Check className="w-3.5 h-3.5 stroke-[3]" />}
@@ -663,7 +663,7 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
                 commitEditingRow(note.id, item.id);
               }}
               placeholder="Nhập nội dung..."
-              className="flex-1 min-w-0 h-[26px] text-[13px] leading-5 py-0.5 px-1.5 rounded-md border border-[#E85627]/70 bg-white text-slate-800 focus:outline-none select-text appearance-none placeholder:text-slate-400"
+              className="flex-1 min-w-0 h-[26px] text-[13px] leading-5 py-0.5 px-1.5 rounded-md border border-brand-primary/70 bg-white text-slate-800 focus:outline-none select-text appearance-none placeholder:text-slate-400"
             />
           ) : (
             <button
@@ -712,7 +712,7 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
             openEditNote(note);
           }
         }}
-        className={`${widthClass} rounded-2xl border p-3.5 flex flex-col justify-between gap-2.5 shadow-xs hover:border-[#FAD4C5] transition-colors cursor-pointer text-left [-webkit-tap-highlight-color:transparent] ${
+        className={`${widthClass} rounded-2xl border p-3.5 flex flex-col justify-between gap-2.5 shadow-xs hover:border-brand-border transition-colors cursor-pointer text-left [-webkit-tap-highlight-color:transparent] ${
           isSlide
             ? `min-h-[148px] select-none ${isInteractiveChecklistCard ? '' : 'active:scale-[0.99]'}`
             : ''
@@ -721,7 +721,7 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
         <div className="min-w-0">
           <div className="flex items-start justify-between gap-2">
             <div className="font-bold text-sm text-slate-900 flex items-center gap-1.5 min-w-0">
-              {note.pinned && <Pin className="w-3.5 h-3.5 text-[#E85627] shrink-0" />}
+              {note.pinned && <Pin className="w-3.5 h-3.5 text-brand-primary shrink-0" />}
               {note.locked && <Lock className="w-3.5 h-3.5 text-slate-500 shrink-0" />}
               <span className="truncate">
                 {note.title || (note.type === 'checklist' ? 'Checklist' : 'Ghi chú')}
@@ -775,7 +775,7 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
                         setExpandedListType('checklist');
                         window.scrollTo({ top: 0, behavior: 'smooth' });
                       }}
-                      className="block w-fit text-left text-xs font-semibold text-slate-500 hover:text-[#E85627] pl-8 pt-0.5 pb-0.5 cursor-pointer transition-colors [-webkit-tap-highlight-color:transparent]"
+                      className="block w-fit text-left text-xs font-semibold text-slate-500 hover:text-brand-primary pl-8 pt-0.5 pb-0.5 cursor-pointer transition-colors [-webkit-tap-highlight-color:transparent]"
                     >
                       +{remainingChecklist} mục khác
                     </button>
@@ -828,7 +828,7 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
                         commitAddingRow(note.id, false);
                       }}
                       placeholder="Nhập mục mới..."
-                      className="flex-1 min-w-0 h-[26px] text-[13px] leading-5 py-0.5 px-1.5 rounded-md border border-[#E85627]/70 bg-white text-slate-800 focus:outline-none select-text appearance-none placeholder:text-slate-400"
+                      className="flex-1 min-w-0 h-[26px] text-[13px] leading-5 py-0.5 px-1.5 rounded-md border border-brand-primary/70 bg-white text-slate-800 focus:outline-none select-text appearance-none placeholder:text-slate-400"
                     />
                     <button
                       type="button"
@@ -848,7 +848,7 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
                       if (editingRowRef.current || addingNoteIdRef.current) e.preventDefault();
                     }}
                     onClick={() => startAddingRow(note.id)}
-                    className="h-8 px-2 -ml-2 text-xs font-bold text-[#E85627] hover:bg-[#FFF3EE] rounded-lg inline-flex items-center gap-1.5 cursor-pointer transition-colors [-webkit-tap-highlight-color:transparent]"
+                    className="h-8 px-2 -ml-2 text-xs font-bold text-brand-primary hover:bg-brand-soft rounded-lg inline-flex items-center gap-1.5 cursor-pointer transition-colors [-webkit-tap-highlight-color:transparent]"
                   >
                     <Plus className="w-4 h-4 stroke-[2.5]" />
                     <span>Thêm dòng</span>
@@ -880,7 +880,7 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
               ? `${doneCount}/${note.checklist.length} xong`
               : formatDateDisplayVN(note.updatedAt)}
           </span>
-          <span className="text-[#E85627] font-semibold inline-flex items-center gap-0.5 shrink-0">
+          <span className="text-brand-primary font-semibold inline-flex items-center gap-0.5 shrink-0">
             {isLockedHidden ? 'Mở khóa' : 'Sửa'}
             <ChevronRight className="w-3.5 h-3.5" />
           </span>
@@ -899,7 +899,7 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
             onClick={() => setSubTab('notes')}
             className={`flex-1 py-2 px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
               subTab === 'notes'
-                ? 'bg-white text-[#E85627] shadow-xs'
+                ? 'bg-white text-brand-primary shadow-xs'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
@@ -915,7 +915,7 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
             }}
             className={`flex-1 py-2 px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
               subTab === 'deadlines'
-                ? 'bg-white text-[#E85627] shadow-xs'
+                ? 'bg-white text-brand-primary shadow-xs'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
@@ -931,7 +931,7 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
             }}
             className={`flex-1 py-2 px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
               subTab === 'calendar'
-                ? 'bg-white text-[#E85627] shadow-xs'
+                ? 'bg-white text-brand-primary shadow-xs'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
@@ -951,7 +951,7 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
                 <div className="flex items-center justify-between gap-2 px-0.5">
                   <div className="flex items-center gap-2 min-w-0">
                     <h3 className="text-sm sm:text-base font-bold text-slate-900 tracking-tight flex items-center gap-1.5 min-w-0">
-                      <StickyNote className="w-4 h-4 text-[#E85627] shrink-0" />
+                      <StickyNote className="w-4 h-4 text-brand-primary shrink-0" />
                       <span className="truncate">Ghi chú</span>
                     </h3>
                     <button
@@ -959,7 +959,7 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
                       onClick={() => openCreateNote('note')}
                       aria-label="Thêm ghi chú"
                       title="Thêm ghi chú"
-                      className="relative w-6 h-6 rounded-full bg-gradient-to-r from-[#E85627] to-[#F79A2E] hover:from-[#D1481C] hover:to-[#E5881D] text-white flex items-center justify-center shadow-2xs transition-colors cursor-pointer shrink-0 after:content-[''] after:absolute after:-inset-2 [-webkit-tap-highlight-color:transparent]"
+                      className="relative w-6 h-6 rounded-full bg-gradient-to-r from-brand-primary to-brand-secondary hover:from-brand-primary-hover hover:to-brand-secondary-hover text-white flex items-center justify-center shadow-2xs transition-colors cursor-pointer shrink-0 after:content-[''] after:absolute after:-inset-2 [-webkit-tap-highlight-color:transparent]"
                     >
                       <Plus className="w-3.5 h-3.5 stroke-[2.75]" />
                     </button>
@@ -972,7 +972,7 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
                         setExpandedListType('note');
                         window.scrollTo({ top: 0, behavior: 'smooth' });
                       }}
-                      className="text-xs sm:text-sm font-semibold text-slate-500 hover:text-[#E85627] inline-flex items-center gap-0.5 py-1 pl-2 pr-0.5 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 [-webkit-tap-highlight-color:transparent]"
+                      className="text-xs sm:text-sm font-semibold text-slate-500 hover:text-brand-primary inline-flex items-center gap-0.5 py-1 pl-2 pr-0.5 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 [-webkit-tap-highlight-color:transparent]"
                     >
                       <span>Xem thêm</span>
                       <ChevronRight className="w-4 h-4 shrink-0" />
@@ -986,7 +986,7 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
                     <button
                       type="button"
                       onClick={() => openCreateNote('note')}
-                      className="h-9 px-3.5 bg-gradient-to-r from-[#E85627] to-[#F79A2E] hover:from-[#D1481C] hover:to-[#E5881D] text-white rounded-xl text-xs font-bold inline-flex items-center gap-1 shadow-xs cursor-pointer"
+                      className="h-9 px-3.5 bg-gradient-to-r from-brand-primary to-brand-secondary hover:from-brand-primary-hover hover:to-brand-secondary-hover text-white rounded-xl text-xs font-bold inline-flex items-center gap-1 shadow-xs cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       <span>Thêm ghi chú</span>
@@ -1004,7 +1004,7 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
                 <div className="flex items-center justify-between gap-2 px-0.5">
                   <div className="flex items-center gap-2 min-w-0">
                     <h3 className="text-sm sm:text-base font-bold text-slate-900 tracking-tight flex items-center gap-1.5 min-w-0">
-                      <CheckSquare className="w-4 h-4 text-[#E85627] shrink-0" />
+                      <CheckSquare className="w-4 h-4 text-brand-primary shrink-0" />
                       <span className="truncate">Checklist</span>
                     </h3>
                     <button
@@ -1012,7 +1012,7 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
                       onClick={() => openCreateNote('checklist')}
                       aria-label="Thêm checklist"
                       title="Thêm checklist"
-                      className="relative w-6 h-6 rounded-full bg-gradient-to-r from-[#E85627] to-[#F79A2E] hover:from-[#D1481C] hover:to-[#E5881D] text-white flex items-center justify-center shadow-2xs transition-colors cursor-pointer shrink-0 after:content-[''] after:absolute after:-inset-2 [-webkit-tap-highlight-color:transparent]"
+                      className="relative w-6 h-6 rounded-full bg-gradient-to-r from-brand-primary to-brand-secondary hover:from-brand-primary-hover hover:to-brand-secondary-hover text-white flex items-center justify-center shadow-2xs transition-colors cursor-pointer shrink-0 after:content-[''] after:absolute after:-inset-2 [-webkit-tap-highlight-color:transparent]"
                     >
                       <Plus className="w-3.5 h-3.5 stroke-[2.75]" />
                     </button>
@@ -1025,7 +1025,7 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
                         setExpandedListType('checklist');
                         window.scrollTo({ top: 0, behavior: 'smooth' });
                       }}
-                      className="text-xs sm:text-sm font-semibold text-slate-500 hover:text-[#E85627] inline-flex items-center gap-0.5 py-1 pl-2 pr-0.5 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 [-webkit-tap-highlight-color:transparent]"
+                      className="text-xs sm:text-sm font-semibold text-slate-500 hover:text-brand-primary inline-flex items-center gap-0.5 py-1 pl-2 pr-0.5 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 [-webkit-tap-highlight-color:transparent]"
                     >
                       <span>Xem thêm</span>
                       <ChevronRight className="w-4 h-4 shrink-0" />
@@ -1039,7 +1039,7 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
                     <button
                       type="button"
                       onClick={() => openCreateNote('checklist')}
-                      className="h-9 px-3.5 bg-gradient-to-r from-[#E85627] to-[#F79A2E] hover:from-[#D1481C] hover:to-[#E5881D] text-white rounded-xl text-xs font-bold inline-flex items-center gap-1 shadow-xs cursor-pointer"
+                      className="h-9 px-3.5 bg-gradient-to-r from-brand-primary to-brand-secondary hover:from-brand-primary-hover hover:to-brand-secondary-hover text-white rounded-xl text-xs font-bold inline-flex items-center gap-1 shadow-xs cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       <span>Thêm checklist</span>
@@ -1075,7 +1075,7 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
                 <button
                   type="button"
                   onClick={() => openCreateNote(expandedListType)}
-                  className="h-10 px-3.5 bg-gradient-to-r from-[#E85627] to-[#F79A2E] hover:from-[#D1481C] hover:to-[#E5881D] text-white rounded-xl text-xs font-bold inline-flex items-center gap-1 shadow-xs cursor-pointer whitespace-nowrap shrink-0"
+                  className="h-10 px-3.5 bg-gradient-to-r from-brand-primary to-brand-secondary hover:from-brand-primary-hover hover:to-brand-secondary-hover text-white rounded-xl text-xs font-bold inline-flex items-center gap-1 shadow-xs cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <Plus className="w-4 h-4 shrink-0" />
                   <span>{expandedListType === 'note' ? 'Thêm ghi chú' : 'Thêm checklist'}</span>
@@ -1090,7 +1090,7 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
                   <button
                     type="button"
                     onClick={() => openCreateNote(expandedListType)}
-                    className="h-10 px-4 bg-[#FFF3EE] hover:bg-[#FFE6DB] text-[#C94218] border border-[#FAD4C5] rounded-xl text-xs font-bold cursor-pointer inline-flex items-center gap-1.5"
+                    className="h-10 px-4 bg-brand-soft hover:bg-brand-soft-hover text-brand-deep border border-brand-border rounded-xl text-xs font-bold cursor-pointer inline-flex items-center gap-1.5"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>{expandedListType === 'note' ? 'Thêm ghi chú' : 'Thêm checklist'}</span>
@@ -1154,7 +1154,7 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
                           onClick={() => setNoteType('note')}
                           className={`h-9 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
                             noteType === 'note'
-                              ? 'bg-white text-[#E85627] shadow-2xs'
+                              ? 'bg-white text-brand-primary shadow-2xs'
                               : 'text-slate-600 hover:text-slate-900'
                           }`}
                         >
@@ -1165,7 +1165,7 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
                           onClick={() => setNoteType('checklist')}
                           className={`h-9 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
                             noteType === 'checklist'
-                              ? 'bg-white text-[#E85627] shadow-2xs'
+                              ? 'bg-white text-brand-primary shadow-2xs'
                               : 'text-slate-600 hover:text-slate-900'
                           }`}
                         >
@@ -1195,7 +1195,7 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
                         placeholder={
                           noteType === 'checklist' ? 'Tiêu đề checklist...' : 'Tiêu đề ghi chú...'
                         }
-                        className="w-full h-11 px-3.5 text-sm font-bold bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-[#E85627] placeholder:font-normal placeholder:text-slate-400"
+                        className="w-full h-11 px-3.5 text-sm font-bold bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-brand-primary placeholder:font-normal placeholder:text-slate-400"
                       />
 
                       {noteType === 'note' ? (
@@ -1204,7 +1204,7 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
                           value={noteContent}
                           onChange={(e) => setNoteContent(e.target.value)}
                           placeholder="Nội dung..."
-                          className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-[#E85627] placeholder:text-slate-400"
+                          className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-brand-primary placeholder:text-slate-400"
                         />
                       ) : (
                         <div className="space-y-2">
@@ -1234,7 +1234,7 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
                                   }
                                 }}
                                 placeholder={`Mục ${idx + 1}...`}
-                                className="flex-1 h-10 px-3 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-[#E85627] placeholder:text-slate-400"
+                                className="flex-1 h-10 px-3 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-brand-primary placeholder:text-slate-400"
                               />
                               {noteChecklist.length > 1 && (
                                 <button
@@ -1253,7 +1253,7 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
                           <button
                             type="button"
                             onClick={() => insertChecklistRowAfter(noteChecklist.length - 1)}
-                            className="h-9 px-2.5 text-xs font-bold text-[#E85627] hover:bg-[#FFF3EE] rounded-lg inline-flex items-center gap-1 cursor-pointer transition-colors"
+                            className="h-9 px-2.5 text-xs font-bold text-brand-primary hover:bg-brand-soft rounded-lg inline-flex items-center gap-1 cursor-pointer transition-colors"
                           >
                             <Plus className="w-4 h-4" /> Thêm dòng
                           </button>
@@ -1277,7 +1277,7 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
                               aria-label={ariaLabel}
                               onClick={() => setNoteColor(c)}
                               className={`w-6 h-6 rounded-full ${bg} cursor-pointer ${
-                                noteColor === c ? 'ring-2 ring-offset-2 ring-[#E85627]' : ''
+                                noteColor === c ? 'ring-2 ring-offset-2 ring-brand-primary' : ''
                               }`}
                             />
                           ))}
@@ -1289,7 +1289,7 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
                             onClick={() => setNotePinned((p) => !p)}
                             className={`h-8 px-2.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors ${
                               notePinned
-                                ? 'bg-[#FFF3EE] text-[#E85627] border border-[#FAD4C5]'
+                                ? 'bg-brand-soft text-brand-primary border border-brand-border'
                                 : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                             }`}
                           >
@@ -1306,7 +1306,7 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
                             }}
                             className={`h-8 px-2.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors ${
                               noteLocked
-                                ? 'bg-slate-900 text-[#F79A2E]'
+                                ? 'bg-slate-900 text-brand-secondary'
                                 : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                             }`}
                           >
@@ -1326,7 +1326,7 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
                       </button>
                       <button
                         type="submit"
-                        className="flex-1 h-11 text-sm font-bold text-white bg-gradient-to-r from-[#E85627] to-[#F79A2E] hover:from-[#D1481C] hover:to-[#E5881D] rounded-xl cursor-pointer shadow-xs transition-all"
+                        className="flex-1 h-11 text-sm font-bold text-white bg-gradient-to-r from-brand-primary to-brand-secondary hover:from-brand-primary-hover hover:to-brand-secondary-hover rounded-xl cursor-pointer shadow-xs transition-all"
                       >
                         Lưu
                       </button>
@@ -1350,7 +1350,7 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
                 setDlError(null);
                 setShowDeadlineForm((v) => !v);
               }}
-              className="px-3 py-1.5 bg-gradient-to-r from-[#E85627] to-[#F79A2E] text-white rounded-lg text-xs font-bold flex items-center gap-1 shadow-xs cursor-pointer"
+              className="px-3 py-1.5 bg-gradient-to-r from-brand-primary to-brand-secondary text-white rounded-lg text-xs font-bold flex items-center gap-1 shadow-xs cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Thêm hạn chót</span>
@@ -1361,14 +1361,14 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
             <form
               onSubmit={handleAddDeadline}
               noValidate
-              className="bg-white rounded-2xl border border-[#FAD4C5] p-3.5 sm:p-4 space-y-3 shadow-xs"
+              className="bg-white rounded-2xl border border-brand-border p-3.5 sm:p-4 space-y-3 shadow-xs"
             >
               <div>
                 <label
                   htmlFor="deadline-title"
                   className="block text-xs font-semibold text-slate-700 mb-1"
                 >
-                  Tên việc <span className="text-[#E85627]">*</span>
+                  Tên việc <span className="text-brand-primary">*</span>
                 </label>
                 <input
                   id="deadline-title"
@@ -1380,7 +1380,7 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
                     if (dlError) setDlError(null);
                   }}
                   placeholder="Nhập tên việc..."
-                  className="w-full h-11 px-3.5 text-sm font-semibold bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-[#E85627] placeholder:font-normal placeholder:text-slate-400"
+                  className="w-full h-11 px-3.5 text-sm font-semibold bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-brand-primary placeholder:font-normal placeholder:text-slate-400"
                 />
               </div>
 
@@ -1398,7 +1398,7 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
                     value={dlSubject}
                     onChange={(e) => setDlSubject(e.target.value)}
                     placeholder="Nhập nhãn..."
-                    className="w-full h-11 px-3.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-[#E85627] placeholder:text-slate-400"
+                    className="w-full h-11 px-3.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-brand-primary placeholder:text-slate-400"
                   />
                 </div>
 
@@ -1437,7 +1437,7 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="h-11 px-5 text-sm font-bold text-white bg-gradient-to-r from-[#E85627] to-[#F79A2E] hover:from-[#D1481C] hover:to-[#E5881D] rounded-xl cursor-pointer shadow-xs transition-all"
+                  className="h-11 px-5 text-sm font-bold text-white bg-gradient-to-r from-brand-primary to-brand-secondary hover:from-brand-primary-hover hover:to-brand-secondary-hover rounded-xl cursor-pointer shadow-xs transition-all"
                 >
                   Lưu Deadline
                 </button>
@@ -1464,7 +1464,7 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
                   ? 'bg-emerald-50 text-emerald-700'
                   : diffDays <= 1
                   ? 'bg-rose-50 text-rose-700'
-                  : 'bg-[#FFF3EE] text-[#C94218]';
+                  : 'bg-brand-soft text-brand-deep';
 
                 return (
                   <div
@@ -1483,7 +1483,7 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
                       className="flex items-start gap-2.5 text-left min-w-0 flex-1 cursor-pointer"
                     >
                       {dl.completed ? (
-                        <CheckSquare className="w-4 h-4 text-[#E85627] shrink-0 mt-0.5" />
+                        <CheckSquare className="w-4 h-4 text-brand-primary shrink-0 mt-0.5" />
                       ) : (
                         <Square className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
                       )}
@@ -1542,7 +1542,7 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
                 <div className="text-xs font-bold text-slate-900 truncate">
                   {fest.icon} {fest.name}
                 </div>
-                <div className="text-[11px] text-[#E85627] font-semibold mt-0.5 font-mono-num">
+                <div className="text-[11px] text-brand-primary font-semibold mt-0.5 font-mono-num">
                   {fest.daysLeft === 0 ? 'Hôm nay 🎉' : `Còn ${fest.daysLeft} ngày`} · {fest.date.slice(5).split('-').reverse().join('/')}
                 </div>
               </div>
@@ -1593,7 +1593,7 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
                     setEvError(null);
                     setShowEventForm((v) => !v);
                   }}
-                  className="px-2.5 py-1 rounded-lg bg-[#E85627] text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
+                  className="px-2.5 py-1 rounded-lg bg-brand-primary text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>Sự kiện</span>
@@ -1628,9 +1628,9 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
                     onClick={() => setSelectedIso(iso)}
                     className={`h-10 rounded-lg flex flex-col items-center justify-center relative text-xs font-semibold transition-all cursor-pointer ${
                       isSelected
-                        ? 'bg-[#E85627] text-white shadow-xs'
+                        ? 'bg-brand-primary text-white shadow-xs'
                         : isToday
-                        ? 'bg-[#FFF3EE] text-[#E85627] border border-[#FAD4C5]'
+                        ? 'bg-brand-soft text-brand-primary border border-brand-border'
                         : 'hover:bg-slate-100 text-slate-800'
                     }`}
                   >
@@ -1658,7 +1658,7 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
                 {selectedHolidays.map((h) => (
                   <div
                     key={h.name}
-                    className="p-2.5 rounded-lg bg-[#FFF8EB] border border-[#FDE2B8] text-xs font-bold text-[#C94218] flex items-center gap-2"
+                    className="p-2.5 rounded-lg bg-[#FFF8EB] border border-[#FDE2B8] text-xs font-bold text-brand-deep flex items-center gap-2"
                   >
                     <span>{h.icon}</span>
                     <span>{h.name}</span>
@@ -1681,7 +1681,7 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
                         <div className="text-xs font-bold text-slate-900 truncate">
                           {ev.icon || '🎉'} {ev.title}
                         </div>
-                        <div className="text-[11px] text-[#E85627] font-semibold">
+                        <div className="text-[11px] text-brand-primary font-semibold">
                           {diffLabel} {ev.repeatYearly ? '· Hằng năm' : ''}
                         </div>
                         {ev.note && <div className="text-[11px] text-slate-500">{ev.note}</div>}
@@ -1690,7 +1690,7 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
                         <button
                           type="button"
                           onClick={() => downloadIcsEvent(ev.title, ev.date, ev.note)}
-                          className="p-1.5 text-slate-500 hover:text-[#E85627] rounded cursor-pointer"
+                          className="p-1.5 text-slate-500 hover:text-brand-primary rounded cursor-pointer"
                           title="Lưu vào Lịch iPhone (.ics)"
                         >
                           <CalendarPlus className="w-3.5 h-3.5" />
@@ -1721,14 +1721,14 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
             <form
               onSubmit={handleAddEvent}
               noValidate
-              className="bg-white rounded-2xl border border-[#FAD4C5] p-3.5 sm:p-4 space-y-3 shadow-xs"
+              className="bg-white rounded-2xl border border-brand-border p-3.5 sm:p-4 space-y-3 shadow-xs"
             >
               <div>
                 <label
                   htmlFor="calendar-event-title"
                   className="block text-xs font-semibold text-slate-700 mb-1"
                 >
-                  Tên sự kiện <span className="text-[#E85627]">*</span>
+                  Tên sự kiện <span className="text-brand-primary">*</span>
                 </label>
                 <div className="flex items-center gap-2">
                   <input
@@ -1736,7 +1736,7 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
                     value={evIcon}
                     onChange={(e) => setEvIcon(e.target.value)}
                     aria-label="Biểu tượng sự kiện"
-                    className="w-11 h-11 text-center text-base bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-[#E85627] shrink-0"
+                    className="w-11 h-11 text-center text-base bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-brand-primary shrink-0"
                     maxLength={2}
                   />
                   <input
@@ -1749,7 +1749,7 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
                       if (evError) setEvError(null);
                     }}
                     placeholder="Nhập tên sự kiện..."
-                    className="flex-1 min-w-0 h-11 px-3.5 text-sm font-semibold bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-[#E85627] placeholder:font-normal placeholder:text-slate-400"
+                    className="flex-1 min-w-0 h-11 px-3.5 text-sm font-semibold bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-brand-primary placeholder:font-normal placeholder:text-slate-400"
                   />
                 </div>
               </div>
@@ -1780,7 +1780,7 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
                     id="calendar-event-mode"
                     value={evMode}
                     onChange={(e) => setEvMode(e.target.value as 'countdown' | 'countup')}
-                    className="w-full h-11 px-3.5 text-sm font-medium bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-[#E85627]"
+                    className="w-full h-11 px-3.5 text-sm font-medium bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-brand-primary"
                   >
                     <option value="countdown">Đếm ngược tới ngày</option>
                     <option value="countup">Đếm xuôi đã qua</option>
@@ -1801,7 +1801,7 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
                     type="checkbox"
                     checked={evRepeat}
                     onChange={(e) => setEvRepeat(e.target.checked)}
-                    className="w-4 h-4 accent-[#E85627]"
+                    className="w-4 h-4 accent-brand-primary"
                   />
                   <span>Lặp hằng năm</span>
                 </label>
@@ -1818,7 +1818,7 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
                   </button>
                   <button
                     type="submit"
-                    className="h-11 px-5 text-sm font-bold text-white bg-gradient-to-r from-[#E85627] to-[#F79A2E] hover:from-[#D1481C] hover:to-[#E5881D] rounded-xl cursor-pointer shadow-xs transition-all"
+                    className="h-11 px-5 text-sm font-bold text-white bg-gradient-to-r from-brand-primary to-brand-secondary hover:from-brand-primary-hover hover:to-brand-secondary-hover rounded-xl cursor-pointer shadow-xs transition-all"
                   >
                     Lưu sự kiện
                   </button>

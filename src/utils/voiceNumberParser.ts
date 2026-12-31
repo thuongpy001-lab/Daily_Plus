@@ -232,3 +232,48 @@ export function parseVietnameseSpokenNumber(transcript: string): number | null {
   const finalAmount = Math.round(total);
   return finalAmount > 0 ? finalAmount : null;
 }
+
+/**
+ * Generates compact quick-pick VND suggestions from a typed number.
+ * Examples:
+ * - "4" -> [4000, 40000, 400000, 4000000]
+ * - "45" -> [45000, 450000, 4500000, 45000000]
+ * - "150" -> [150000, 1500000, 15000000, 150000000]
+ * - "4.000" -> [40000, 400000, 4000000, 40000000]
+ */
+export function getAmountSuggestions(
+  rawInput: string | number,
+  options?: { maxCount?: number; maxValue?: number }
+): number[] {
+  const maxCount = options?.maxCount ?? 4;
+  const maxValue = options?.maxValue ?? 500_000_000;
+
+  const digits =
+    typeof rawInput === 'number'
+      ? Number.isFinite(rawInput) && rawInput > 0
+        ? String(Math.floor(rawInput))
+        : ''
+      : String(rawInput || '').replace(/[^\d]/g, '');
+
+  if (!digits) return [];
+  const base = parseInt(digits, 10);
+  if (!Number.isFinite(base) || base <= 0 || base >= maxValue) return [];
+
+  const results: number[] = [];
+  let candidate = base < 1000 ? base * 1000 : base * 10;
+
+  // Skip values that would just match a weird sub-1000 number
+  while (candidate < 1000 && candidate <= maxValue) {
+    candidate *= 10;
+  }
+
+  while (results.length < maxCount && candidate <= maxValue) {
+    if (candidate > base) {
+      results.push(candidate);
+    }
+    candidate *= 10;
+  }
+
+  return results;
+}
+

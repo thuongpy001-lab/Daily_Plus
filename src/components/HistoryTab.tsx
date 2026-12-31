@@ -427,8 +427,8 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
             <span
               className={`w-5 h-5 rounded-[6px] border-2 flex items-center justify-center transition-colors ${
                 checked
-                  ? 'bg-[#E85627] border-[#E85627] text-white shadow-2xs'
-                  : 'bg-white border-slate-400 hover:border-[#E85627]'
+                  ? 'bg-brand-primary border-brand-primary text-white shadow-2xs'
+                  : 'bg-white border-slate-400 hover:border-brand-primary'
               }`}
             >
               {checked && <Check className="w-3.5 h-3.5 stroke-[3]" />}
@@ -463,7 +463,7 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
                 ? 'bg-slate-200/70'
                 : allChecked || swipeRightActive
                 ? 'bg-emerald-100/80'
-                : 'bg-[#FFE6DB]/65'
+                : 'bg-brand-soft-hover/65'
             }`}
             style={{ width: `${swipeRightActive ? 100 : swipeLeftActive ? 0 : progressPct}%` }}
           />
@@ -507,7 +507,7 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
               className={`shrink-0 h-7 px-2.5 rounded-lg text-[11px] font-bold cursor-pointer transition-colors whitespace-nowrap [-webkit-tap-highlight-color:transparent] ${
                 allChecked
                   ? 'bg-white/90 text-slate-600 border border-slate-200 hover:bg-white'
-                  : 'bg-[#E85627] text-white hover:bg-[#D1481C] shadow-2xs'
+                  : 'bg-brand-primary text-white hover:bg-brand-primary-hover shadow-2xs'
               }`}
             >
               {allChecked ? 'Bỏ hết' : 'Đủ hết'}
@@ -535,10 +535,10 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
                     <span
                       className={`w-5 h-5 rounded-[6px] border-2 flex items-center justify-center transition-colors ${
                         allChecked
-                          ? 'bg-[#E85627] border-[#E85627] text-white'
+                          ? 'bg-brand-primary border-brand-primary text-white'
                           : someChecked
-                          ? 'bg-[#FFF3EE] border-[#E85627] text-[#E85627]'
-                          : 'bg-white border-slate-400 hover:border-[#E85627]'
+                          ? 'bg-brand-soft border-brand-primary text-brand-primary'
+                          : 'bg-white border-slate-400 hover:border-brand-primary'
                       }`}
                     >
                       {allChecked ? (
@@ -590,7 +590,7 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
                         className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
                       >
                         {copiedKey === `${keyPrefix}_rent_${rec.id}` ? (
-                          <Check className="w-3.5 h-3.5 text-[#E85627] inline" />
+                          <Check className="w-3.5 h-3.5 text-brand-primary inline" />
                         ) : (
                           <Copy className="w-3.5 h-3.5 inline" />
                         )}
@@ -637,7 +637,7 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
                         className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
                       >
                         {copiedKey === `${keyPrefix}_${item.fundId}_${rec.id}` ? (
-                          <Check className="w-3.5 h-3.5 text-[#E85627] inline" />
+                          <Check className="w-3.5 h-3.5 text-brand-primary inline" />
                         ) : (
                           <Copy className="w-3.5 h-3.5 inline" />
                         )}
@@ -662,7 +662,7 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
           <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-3.5 sm:p-6">
             <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-100 pb-3 mb-3.5">
               <div className="flex items-center gap-2">
-                <div className="w-7 h-7 rounded-lg bg-[#FFF3EE] text-[#E85627] border border-[#FAD4C5] flex items-center justify-center font-bold shrink-0">
+                <div className="w-7 h-7 rounded-lg bg-brand-soft text-brand-primary border border-brand-border flex items-center justify-center font-bold shrink-0">
                   <History className="w-4 h-4" />
                 </div>
                 <h2 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight">
@@ -677,7 +677,7 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
                   onClick={openExportModal}
                   className={`h-9 px-3 rounded-lg font-bold text-xs flex items-center gap-1.5 transition-all shadow-xs whitespace-nowrap ${
                     records.length > 0
-                      ? 'bg-gradient-to-r from-[#E85627] to-[#F79A2E] hover:from-[#D1481C] hover:to-[#E5881D] text-white cursor-pointer'
+                      ? 'bg-gradient-to-r from-brand-primary to-brand-secondary hover:from-brand-primary-hover hover:to-brand-secondary-hover text-white cursor-pointer'
                       : 'bg-slate-100 text-slate-400 cursor-not-allowed'
                   }`}
                 >
@@ -710,11 +710,11 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
                 </div>
               </div>
 
-              <div className="bg-[#FFF3EE] border border-[#FAD4C5] rounded-lg p-2.5 sm:p-3">
-                <div className="text-[10px] font-bold text-[#C94218] uppercase tracking-wider mb-0.5">
+              <div className="bg-brand-soft border border-brand-border rounded-lg p-2.5 sm:p-3">
+                <div className="text-[10px] font-bold text-brand-deep uppercase tracking-wider mb-0.5">
                   Hỗ Trợ Bố Mẹ (15%)
                 </div>
-                <div className="text-sm sm:text-lg font-bold text-[#E85627] font-mono-num truncate">
+                <div className="text-sm sm:text-lg font-bold text-brand-primary font-mono-num truncate">
                   {formatCurrencyVND(totalParentsAllTime)}
                 </div>
               </div>
@@ -753,7 +753,7 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
                 <button
                   type="button"
                   onClick={onOpenAll}
-                  className="text-xs sm:text-sm font-bold text-[#E85627] hover:text-[#C94218] inline-flex items-center gap-0.5 py-1 pl-2 pr-0.5 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                  className="text-xs sm:text-sm font-bold text-brand-primary hover:text-brand-deep inline-flex items-center gap-0.5 py-1 pl-2 pr-0.5 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <span>Xem thêm</span>
                   <ChevronRight className="w-4 h-4 shrink-0" />
@@ -763,7 +763,7 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
 
             {records.length === 0 ? (
               <div className="bg-white rounded-xl border border-slate-200 p-7 text-center space-y-3">
-                <div className="w-10 h-10 bg-[#FFF3EE] border border-[#FAD4C5] rounded-xl flex items-center justify-center mx-auto text-[#E85627]">
+                <div className="w-10 h-10 bg-brand-soft border border-brand-border rounded-xl flex items-center justify-center mx-auto text-brand-primary">
                   <History className="w-5 h-5" />
                 </div>
                 <div>
@@ -775,7 +775,7 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
                 <button
                   type="button"
                   onClick={onNavigateToAllocate}
-                  className="px-4 py-2 bg-gradient-to-r from-[#E85627] to-[#F79A2E] hover:from-[#D1481C] hover:to-[#E5881D] text-white rounded-lg font-bold text-xs transition-all shadow-xs cursor-pointer inline-flex items-center gap-1.5"
+                  className="px-4 py-2 bg-gradient-to-r from-brand-primary to-brand-secondary hover:from-brand-primary-hover hover:to-brand-secondary-hover text-white rounded-lg font-bold text-xs transition-all shadow-xs cursor-pointer inline-flex items-center gap-1.5"
                 >
                   Chia Quỹ Ngay
                 </button>
@@ -798,13 +798,13 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
                     }}
                     className={`${
                       records.length === 1 ? 'w-full sm:w-[360px]' : 'w-[85%] sm:w-[340px]'
-                    } shrink-0 snap-start bg-white rounded-2xl border border-slate-200 hover:border-[#FAD4C5] active:scale-[0.99] transition-all p-3.5 shadow-xs cursor-pointer select-none flex flex-col justify-between`}
+                    } shrink-0 snap-start bg-white rounded-2xl border border-slate-200 hover:border-brand-border active:scale-[0.99] transition-all p-3.5 shadow-xs cursor-pointer select-none flex flex-col justify-between`}
                   >
                     {/* Card Header */}
                     <div>
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex items-start gap-2 min-w-0 flex-1">
-                          <div className="w-8 h-8 rounded-lg bg-[#FFF3EE] text-[#E85627] border border-[#FAD4C5] flex items-center justify-center shrink-0">
+                          <div className="w-8 h-8 rounded-lg bg-brand-soft text-brand-primary border border-brand-border flex items-center justify-center shrink-0">
                             <Calendar className="w-4 h-4" />
                           </div>
                           <div className="min-w-0 flex-1">
@@ -824,7 +824,7 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
                           <button
                             type="button"
                             onClick={() => exportSingleRecordToExcel(rec)}
-                            className="w-8 h-8 text-slate-500 hover:text-[#E85627] hover:bg-[#FFF3EE] rounded-lg flex items-center justify-center transition-colors cursor-pointer"
+                            className="w-8 h-8 text-slate-500 hover:text-brand-primary hover:bg-brand-soft rounded-lg flex items-center justify-center transition-colors cursor-pointer"
                             title="Xuất Excel bản ghi này"
                             aria-label="Xuất Excel bản ghi này"
                           >
@@ -882,7 +882,7 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
                           stats.allDone
                             ? 'text-emerald-700'
                             : stats.done > 0
-                            ? 'text-[#C94218]'
+                            ? 'text-brand-deep'
                             : 'text-slate-500 font-normal'
                         }`}
                       >
@@ -891,7 +891,7 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
                           {stats.allDone ? 'Đã CK đủ' : `Đã CK ${stats.done}/${stats.total}`}
                         </span>
                       </span>
-                      <span className="text-[#E85627] font-semibold inline-flex items-center gap-0.5 shrink-0">
+                      <span className="text-brand-primary font-semibold inline-flex items-center gap-0.5 shrink-0">
                         Chi tiết
                         <ChevronRight className="w-3.5 h-3.5" />
                       </span>
@@ -934,7 +934,7 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
                 onClick={openExportModal}
                 className={`h-10 px-3 rounded-xl font-bold text-xs flex items-center gap-1.5 transition-all shadow-xs whitespace-nowrap ${
                   records.length > 0
-                    ? 'bg-gradient-to-r from-[#E85627] to-[#F79A2E] hover:from-[#D1481C] hover:to-[#E5881D] text-white cursor-pointer'
+                    ? 'bg-gradient-to-r from-brand-primary to-brand-secondary hover:from-brand-primary-hover hover:to-brand-secondary-hover text-white cursor-pointer'
                     : 'bg-slate-100 text-slate-400 cursor-not-allowed'
                 }`}
               >
@@ -966,7 +966,7 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
                   placeholder="Tìm theo ngày, số tiền, ghi chú..."
-                  className="w-full h-11 pl-9 pr-3 text-sm bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-[#E85627] transition-colors"
+                  className="w-full h-11 pl-9 pr-3 text-sm bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-brand-primary transition-colors"
                 />
               </div>
               {searchTerm && (
@@ -989,7 +989,7 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
                 <button
                   type="button"
                   onClick={onBack}
-                  className="h-10 px-4 bg-[#FFF3EE] hover:bg-[#FFE6DB] text-[#C94218] border border-[#FAD4C5] rounded-xl text-xs font-bold cursor-pointer"
+                  className="h-10 px-4 bg-brand-soft hover:bg-brand-soft-hover text-brand-deep border border-brand-border rounded-xl text-xs font-bold cursor-pointer"
                 >
                   Quay lại Chia Quỹ
                 </button>
@@ -1017,7 +1017,7 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
                           onClick={() => setExpandedRecordId(isExpanded ? null : rec.id)}
                           className="flex items-start gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
                         >
-                          <div className="w-9 h-9 rounded-xl bg-[#FFF3EE] text-[#E85627] border border-[#FAD4C5] flex items-center justify-center shrink-0">
+                          <div className="w-9 h-9 rounded-xl bg-brand-soft text-brand-primary border border-brand-border flex items-center justify-center shrink-0">
                             <Calendar className="w-4 h-4" />
                           </div>
                           <div className="min-w-0 flex-1">
@@ -1044,7 +1044,7 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
                                   stats.allDone
                                     ? 'text-emerald-700'
                                     : stats.done > 0
-                                    ? 'text-[#C94218]'
+                                    ? 'text-brand-deep'
                                     : 'text-slate-500 font-normal'
                                 }`}
                               >
@@ -1061,7 +1061,7 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
                           <button
                             type="button"
                             onClick={() => exportSingleRecordToExcel(rec)}
-                            className="w-9 h-9 text-slate-500 hover:text-[#E85627] hover:bg-[#FFF3EE] rounded-lg flex items-center justify-center transition-colors cursor-pointer"
+                            className="w-9 h-9 text-slate-500 hover:text-brand-primary hover:bg-brand-soft rounded-lg flex items-center justify-center transition-colors cursor-pointer"
                             title="Xuất Excel bản ghi này"
                             aria-label="Xuất Excel bản ghi này"
                           >
@@ -1163,7 +1163,7 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
 
               <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100 shrink-0">
                 <div className="flex items-center gap-2 min-w-0">
-                  <FileSpreadsheet className="w-4 h-4 text-[#E85627] shrink-0" />
+                  <FileSpreadsheet className="w-4 h-4 text-brand-primary shrink-0" />
                   <h3 className="text-base font-bold text-slate-900 truncate">
                     Chọn bản ghi xuất Excel
                   </h3>
@@ -1183,10 +1183,10 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
                 <button
                   type="button"
                   onClick={handleToggleSelectAllExport}
-                  className="inline-flex items-center gap-2 text-xs font-bold text-slate-800 hover:text-[#E85627] cursor-pointer py-1"
+                  className="inline-flex items-center gap-2 text-xs font-bold text-slate-800 hover:text-brand-primary cursor-pointer py-1"
                 >
                   {allExportSelected ? (
-                    <CheckSquare className="w-4 h-4 text-[#E85627]" />
+                    <CheckSquare className="w-4 h-4 text-brand-primary" />
                   ) : (
                     <Square className="w-4 h-4 text-slate-400" />
                   )}
@@ -1207,11 +1207,11 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
                       type="button"
                       onClick={() => toggleExportId(rec.id)}
                       className={`w-full flex items-center gap-3 py-3 px-2 rounded-xl text-left transition-colors cursor-pointer ${
-                        checked ? 'bg-[#FFF3EE]/70' : 'hover:bg-slate-50'
+                        checked ? 'bg-brand-soft/70' : 'hover:bg-slate-50'
                       }`}
                     >
                       {checked ? (
-                        <CheckSquare className="w-5 h-5 text-[#E85627] shrink-0" />
+                        <CheckSquare className="w-5 h-5 text-brand-primary shrink-0" />
                       ) : (
                         <Square className="w-5 h-5 text-slate-300 shrink-0" />
                       )}
@@ -1252,7 +1252,7 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
                   onClick={handleConfirmExport}
                   className={`flex-1 h-11 rounded-xl text-sm font-bold flex items-center justify-center gap-1.5 transition-all ${
                     selectedExportIds.length > 0
-                      ? 'bg-gradient-to-r from-[#E85627] to-[#F79A2E] hover:from-[#D1481C] hover:to-[#E5881D] text-white shadow-xs cursor-pointer'
+                      ? 'bg-gradient-to-r from-brand-primary to-brand-secondary hover:from-brand-primary-hover hover:to-brand-secondary-hover text-white shadow-xs cursor-pointer'
                       : 'bg-slate-100 text-slate-400 cursor-not-allowed'
                   }`}
                 >
@@ -1322,7 +1322,7 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
                 <button
                   type="button"
                   onClick={() => exportSingleRecordToExcel(detailRecord)}
-                  className="flex-1 h-11 bg-[#FFF3EE] hover:bg-[#FFE6DB] text-[#C94218] border border-[#FAD4C5] rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="flex-1 h-11 bg-brand-soft hover:bg-brand-soft-hover text-brand-deep border border-brand-border rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <Download className="w-4 h-4" />
                   <span>Xuất Excel</span>

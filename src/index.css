@@ -1,29 +1,96 @@
 @import "tailwindcss";
 
-@theme {
+@theme inline {
   --font-sans: 'Manrope', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'Manrope', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  --color-brand-primary: #E85627;
-  --color-brand-primary-hover: #D1481C;
-  --color-brand-secondary: #F79A2E;
-  --color-brand-secondary-hover: #E5881D;
+  --font-display: 'Playfair Display', Georgia, 'Times New Roman', serif;
+  --color-brand-primary: var(--brand-primary);
+  --color-brand-primary-hover: var(--brand-primary-hover);
+  --color-brand-secondary: var(--brand-secondary);
+  --color-brand-secondary-hover: var(--brand-secondary-hover);
+  --color-brand-deep: var(--brand-deep);
+  --color-brand-soft: var(--brand-soft);
+  --color-brand-soft-hover: var(--brand-soft-hover);
+  --color-brand-border: var(--brand-border);
 }
 
 @layer base {
-  :root {
-    --brand-primary: #E85627;
-    --brand-secondary: #F79A2E;
+  :root,
+  :root[data-theme='tet-chibi'] {
+    --brand-primary: #c4222a;
+    --brand-primary-hover: #a31820;
+    --brand-secondary: #e0a31a;
+    --brand-secondary-hover: #c58c10;
+    --brand-deep: #96161d;
+    --brand-soft: #fff2ec;
+    --brand-soft-hover: #fde1d4;
+    --brand-border: #efc9b4;
+    --canvas-bg: #fff6ea;
+    --header-bg-start: #9e161d;
+    --header-bg-end: #c4222a;
+    --header-border: rgba(250, 212, 108, 0.48);
+    --selection-bg: #c4222a;
+  }
+
+  :root[data-theme='tet2027'] {
+    --brand-primary: #b81d24;
+    --brand-primary-hover: #96141a;
+    --brand-secondary: #d4941a;
+    --brand-secondary-hover: #b87d10;
+    --brand-deep: #8c151b;
+    --brand-soft: #fdf2ec;
+    --brand-soft-hover: #f8e0d4;
+    --brand-border: #e8c7b4;
+    --canvas-bg: #fbf4e9;
+    --header-bg-start: #5f0d12;
+    --header-bg-end: #8a181f;
+    --header-border: rgba(242, 196, 90, 0.38);
+    --selection-bg: #b81d24;
+  }
+
+  :root[data-theme='classic'] {
+    --brand-primary: #e85627;
+    --brand-primary-hover: #d1481c;
+    --brand-secondary: #f79a2e;
+    --brand-secondary-hover: #e5881d;
+    --brand-deep: #c94218;
+    --brand-soft: #fff3ee;
+    --brand-soft-hover: #ffe6db;
+    --brand-border: #fad4c5;
+    --canvas-bg: #faf8f5;
+    --header-bg-start: rgba(15, 23, 42, 0.88);
+    --header-bg-end: rgba(15, 23, 42, 0.82);
+    --header-border: rgba(255, 255, 255, 0.1);
+    --selection-bg: #e85627;
   }
 
   html,
   body {
     font-family: 'Manrope', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    background-color: #faf9f7;
-    color: #0f172a;
+    background-color: var(--canvas-bg);
+    color: #1f1412;
     -webkit-font-smoothing: antialiased;
     -webkit-text-size-adjust: 100%;
     touch-action: pan-x pan-y;
     overscroll-behavior-y: contain;
+    transition: background-color 220ms ease;
+  }
+
+  :root[data-theme='tet-chibi'] body,
+  :root[data-theme='tet2027'] body {
+    background-color: var(--canvas-bg);
+    background-image:
+      radial-gradient(circle at 10% 8%, rgba(224, 163, 26, 0.11), transparent 36%),
+      radial-gradient(circle at 90% 10%, rgba(196, 34, 42, 0.08), transparent 38%),
+      radial-gradient(rgba(196, 34, 42, 0.03) 1px, transparent 1px),
+      radial-gradient(rgba(224, 163, 26, 0.035) 1px, transparent 1px);
+    background-size: 100% 100%, 100% 100%, 28px 28px, 28px 28px;
+    background-position: 0 0, 0 0, 0 0, 14px 14px;
+    background-attachment: fixed;
+  }
+
+  .font-display {
+    font-family: 'Playfair Display', Georgia, 'Times New Roman', serif;
   }
 
   .font-mono-num {
@@ -39,14 +106,14 @@
   height: 5px;
 }
 ::-webkit-scrollbar-track {
-  background: #f1f5f9;
+  background: rgba(232, 199, 180, 0.25);
 }
 ::-webkit-scrollbar-thumb {
   background: #cbd5e1;
   border-radius: 4px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #E85627;
+  background: var(--brand-primary);
 }
 
 .no-scrollbar::-webkit-scrollbar {
@@ -108,6 +175,32 @@
   }
 }
 
+@keyframes tet-petal-fall {
+  0% {
+    transform: translate3d(0, -10vh, 0) rotate(0deg);
+    opacity: 0;
+  }
+  10% {
+    opacity: 0.85;
+  }
+  85% {
+    opacity: 0.65;
+  }
+  100% {
+    transform: translate3d(var(--petal-drift, 24px), 108vh, 0) rotate(var(--petal-rot, 220deg));
+    opacity: 0;
+  }
+}
+
+.tet-petal {
+  position: absolute;
+  top: -24px;
+  animation-name: tet-petal-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform, opacity;
+}
+
 .animate-splash-float {
   animation: splash-float 2.4s ease-in-out infinite;
 }
@@ -138,8 +231,11 @@
   .animate-splash-ring-delayed,
   .animate-splash-shimmer,
   .animate-splash-bar-sweep,
-  .animate-splash-orbit {
+  .animate-splash-orbit,
+  .tet-petal {
     animation: none;
   }
+  .tet-petals-layer {
+    display: none;
+  }
 }
-

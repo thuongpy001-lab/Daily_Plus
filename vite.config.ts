@@ -261,8 +261,8 @@ export default defineConfig(() => {
           name: 'Quản Lý Tài Chính Cá Nhân',
           short_name: 'Hũ Tài Chính',
           description: 'Ứng dụng phân bổ ngân sách, chia quỹ thu nhập hàng tháng, lịch âm và kho cá nhân.',
-          theme_color: '#E85627',
-          background_color: '#FAF8F5',
+          theme_color: '#7B1117',
+          background_color: '#FBF4E9',
           display: 'standalone',
           start_url: '/',
           scope: '/',
@@ -325,6 +325,20 @@ export default defineConfig(() => {
                 expiration: {
                   maxEntries: 10,
                   maxAgeSeconds: 60 * 60 * 24 * 365,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
+              urlPattern: /\/assets\/tet2027\/.*/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'tet-2027-assets-cache',
+                expiration: {
+                  maxEntries: 12,
+                  maxAgeSeconds: 60 * 60 * 24 * 90,
                 },
                 cacheableResponse: {
                   statuses: [0, 200],

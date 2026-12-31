@@ -31,6 +31,8 @@ import {
   formatInputNumber,
   parseFormattedNumber,
 } from '../../utils/formatters';
+import { useVoiceMoneyInput } from '../../hooks/useVoiceMoneyInput';
+import { AmountSuggestionBar, VoiceMoneyButton } from '../MoneyAssistBar';
 import {
   MonthlyCompletionsMap,
   clampMonthDay,
@@ -148,6 +150,10 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
   } | null>(null);
   const [completionAmountInput, setCompletionAmountInput] = useState('');
   const [completionNoteInput, setCompletionNoteInput] = useState('');
+  const completionVoice = useVoiceMoneyInput({
+    exampleHint: '2 triệu 500',
+    onAmount: (amt) => setCompletionAmountInput(formatInputNumber(amt)),
+  });
   const [expandedHistoryIds, setExpandedHistoryIds] = useState<Record<string, boolean>>({});
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const cardRefs = useRef<Record<string, HTMLDivElement | null>>({});
@@ -682,14 +688,14 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
       {/* Header + Add */}
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-sm font-bold text-slate-800 flex items-center gap-1.5">
-          <BellRing className="w-4 h-4 text-[#E85627]" />
+          <BellRing className="w-4 h-4 text-brand-primary" />
           <span>Nhắc nhở ({activeReminders.length})</span>
         </h2>
 
         <button
           type="button"
           onClick={() => openCreate('weekly')}
-          className="px-3 py-1.5 bg-gradient-to-r from-[#E85627] to-[#F79A2E] text-white rounded-lg text-xs font-bold flex items-center gap-1 shadow-xs cursor-pointer"
+          className="px-3 py-1.5 bg-gradient-to-r from-brand-primary to-brand-secondary text-white rounded-lg text-xs font-bold flex items-center gap-1 shadow-xs cursor-pointer"
         >
           <Plus className="w-3.5 h-3.5" />
           <span>Tạo nhắc nhở</span>
@@ -702,13 +708,13 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
           {pushSnapshot.status === 'active' ? (
             <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
           ) : pushSnapshot.status === 'ios_browser' ? (
-            <Smartphone className="w-4 h-4 text-[#E85627] shrink-0 mt-0.5" />
+            <Smartphone className="w-4 h-4 text-brand-primary shrink-0 mt-0.5" />
           ) : pushSnapshot.status === 'loading' ? (
             <Loader2 className="w-4 h-4 text-slate-400 animate-spin shrink-0 mt-0.5" />
           ) : pushSnapshot.status === 'unconfigured' && permStatus === 'granted' ? (
             <CheckCircle2 className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
           ) : (
-            <BellOff className="w-4 h-4 text-[#E85627] shrink-0 mt-0.5" />
+            <BellOff className="w-4 h-4 text-brand-primary shrink-0 mt-0.5" />
           )}
           <div className="min-w-0">
             <div className="text-xs font-bold text-slate-800">
@@ -749,7 +755,7 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
                 type="button"
                 disabled={pushBusy}
                 onClick={handleTestPush}
-                className="px-2.5 py-1.5 bg-[#FFF3EE] hover:bg-[#FFE6DC] text-[#C94218] rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer disabled:opacity-60"
+                className="px-2.5 py-1.5 bg-brand-soft hover:bg-[#FFE6DC] text-brand-deep rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer disabled:opacity-60"
               >
                 {pushBusy ? (
                   <Loader2 className="w-3 h-3 animate-spin" />
@@ -774,7 +780,7 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
               type="button"
               disabled={pushBusy}
               onClick={handleEnablePush}
-              className="px-3 py-1.5 bg-[#E85627] hover:bg-[#D1481C] text-white rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer disabled:opacity-60"
+              className="px-3 py-1.5 bg-brand-primary hover:bg-brand-primary-hover text-white rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer disabled:opacity-60"
             >
               {pushBusy && <Loader2 className="w-3 h-3 animate-spin" />}
               <span>Bật đẩy nền</span>
@@ -788,7 +794,7 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
                   type="button"
                   disabled={pushBusy}
                   onClick={handleEnablePush}
-                  className="px-2.5 py-1.5 bg-[#E85627] text-white rounded-lg text-xs font-bold cursor-pointer disabled:opacity-60"
+                  className="px-2.5 py-1.5 bg-brand-primary text-white rounded-lg text-xs font-bold cursor-pointer disabled:opacity-60"
                 >
                   Bật ngay
                 </button>
@@ -799,7 +805,7 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
                 onClick={handleTestPush}
                 className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-60"
               >
-                <Send className="w-3 h-3 text-[#E85627]" />
+                <Send className="w-3 h-3 text-brand-primary" />
                 <span>Thử báo</span>
               </button>
             </>
@@ -808,7 +814,7 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
       </div>
 
       {feedback && (
-        <div className="text-xs font-semibold text-[#C94218] bg-[#FFF3EE] border border-[#FAD4C5] rounded-xl px-3 py-2">
+        <div className="text-xs font-semibold text-brand-deep bg-brand-soft border border-brand-border rounded-xl px-3 py-2">
           {feedback}
         </div>
       )}
@@ -818,7 +824,7 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
         <form
           onSubmit={handleSave}
           noValidate
-          className="bg-white rounded-2xl border border-[#FAD4C5] p-3.5 sm:p-4 space-y-3.5 shadow-xs"
+          className="bg-white rounded-2xl border border-brand-border p-3.5 sm:p-4 space-y-3.5 shadow-xs"
         >
           {/* Mode Switcher: Weekly vs Monthly */}
           <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-xl border border-slate-200/80">
@@ -830,7 +836,7 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
               }}
               className={`h-9 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                 repeatMode === 'weekly'
-                  ? 'bg-white text-[#C94218] shadow-xs'
+                  ? 'bg-white text-brand-deep shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -845,7 +851,7 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
               }}
               className={`h-9 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1 ${
                 repeatMode === 'monthly'
-                  ? 'bg-white text-[#C94218] shadow-xs'
+                  ? 'bg-white text-brand-deep shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -856,16 +862,16 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
 
           {/* Configurable Quick-Create Presets (Monthly mode only) */}
           {repeatMode === 'monthly' && !editingId && (
-            <div className="rounded-xl bg-[#FFF8F5] border border-[#FAD4C5]/80 p-2.5 space-y-2">
+            <div className="rounded-xl bg-[#FFF8F5] border border-brand-border/80 p-2.5 space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-bold text-[#C94218]">
+                <span className="text-[11px] font-bold text-brand-deep">
                   Gợi ý tạo nhanh
                 </span>
                 {onOpenMonthlyPresetSettings && (
                   <button
                     type="button"
                     onClick={onOpenMonthlyPresetSettings}
-                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600 hover:text-[#E85627] cursor-pointer"
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600 hover:text-brand-primary cursor-pointer"
                   >
                     <Settings2 className="w-3 h-3" />
                     <span>Chỉnh mẫu</span>
@@ -883,7 +889,7 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
                       key={preset.id}
                       type="button"
                       onClick={() => applyMonthlyPreset(preset)}
-                      className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-[#FFF3EE] border border-[#FAD4C5] text-[11px] font-semibold text-slate-800 hover:text-[#C94218] cursor-pointer transition-colors"
+                      className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-brand-soft border border-brand-border text-[11px] font-semibold text-slate-800 hover:text-brand-deep cursor-pointer transition-colors"
                     >
                       {preset.title} · Ngày {preset.monthDay}
                       {preset.calendarType === 'lunar' ? ' ÂL' : ''}
@@ -900,7 +906,7 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
               htmlFor="reminder-title"
               className="block text-xs font-semibold text-slate-700 mb-1"
             >
-              Tiêu đề nhắc nhở <span className="text-[#E85627]">*</span>
+              Tiêu đề nhắc nhở <span className="text-brand-primary">*</span>
             </label>
             <input
               id="reminder-title"
@@ -916,7 +922,7 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
                   ? 'Ví dụ: Tiền nhà, tiền trả góp...'
                   : 'Ví dụ: Uống thuốc, ghi chi tiêu...'
               }
-              className="w-full h-11 px-3.5 text-sm font-semibold bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-[#E85627] placeholder:font-normal placeholder:text-slate-400"
+              className="w-full h-11 px-3.5 text-sm font-semibold bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-brand-primary placeholder:font-normal placeholder:text-slate-400"
             />
           </div>
 
@@ -924,7 +930,7 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <span className="block text-xs font-semibold text-slate-700 mb-1">
-                Giờ nhắc <span className="text-[#E85627]">*</span>
+                Giờ nhắc <span className="text-brand-primary">*</span>
               </span>
               <div className="flex items-center gap-2">
                 <div className="flex items-center gap-1 flex-1 min-w-0">
@@ -945,7 +951,7 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
                       }
                     }}
                     placeholder="09"
-                    className="w-full h-11 px-2 text-center text-base font-bold font-mono-num bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-[#E85627]"
+                    className="w-full h-11 px-2 text-center text-base font-bold font-mono-num bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-brand-primary"
                   />
                   <span className="text-base font-bold text-slate-400 select-none">:</span>
                   <input
@@ -965,7 +971,7 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
                       }
                     }}
                     placeholder="00"
-                    className="w-full h-11 px-2 text-center text-base font-bold font-mono-num bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-[#E85627]"
+                    className="w-full h-11 px-2 text-center text-base font-bold font-mono-num bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-brand-primary"
                   />
                 </div>
 
@@ -984,7 +990,7 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
                         onClick={() => setPeriod(p)}
                         className={`px-3 text-xs font-bold rounded-lg transition-colors cursor-pointer ${
                           active
-                            ? 'bg-[#E85627] text-white shadow-2xs'
+                            ? 'bg-brand-primary text-white shadow-2xs'
                             : 'text-slate-600 hover:text-slate-900'
                         }`}
                       >
@@ -1007,7 +1013,7 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
                 id="reminder-timezone"
                 value={timezone}
                 onChange={(e) => setTimezone(e.target.value)}
-                className="w-full h-11 px-3 text-sm font-medium bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-[#E85627]"
+                className="w-full h-11 px-3 text-sm font-medium bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-brand-primary"
               >
                 {timezoneOptions.map((opt) => (
                   <option key={opt.value} value={opt.value}>
@@ -1059,7 +1065,7 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
                         }}
                         className={`px-3 h-8 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                           active
-                            ? 'bg-[#E85627] text-white shadow-2xs'
+                            ? 'bg-brand-primary text-white shadow-2xs'
                             : 'text-slate-600 hover:text-slate-900'
                         }`}
                       >
@@ -1078,7 +1084,7 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
                   {calendarType === 'lunar'
                     ? 'Ngày âm lịch hằng tháng (1–30)'
                     : 'Ngày nhắc hằng tháng (1–31)'}{' '}
-                  <span className="text-[#E85627]">*</span>
+                  <span className="text-brand-primary">*</span>
                 </label>
                 <input
                   id="reminder-month-day"
@@ -1090,7 +1096,7 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
                     if (formError) setFormError(null);
                   }}
                   placeholder={calendarType === 'lunar' ? '15' : '5'}
-                  className="w-20 h-10 px-2 text-center text-base font-bold font-mono-num bg-white border border-slate-300 rounded-xl focus:outline-none focus:border-[#E85627]"
+                  className="w-20 h-10 px-2 text-center text-base font-bold font-mono-num bg-white border border-slate-300 rounded-xl focus:outline-none focus:border-brand-primary"
                 />
               </div>
 
@@ -1110,7 +1116,7 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
                   const mm = String(upcoming.solar.month).padStart(2, '0');
                   const leapLabel = upcoming.lunar.isLeap ? ' nhuận' : '';
                   return (
-                    <div className="text-[11px] font-semibold text-[#C94218] bg-[#FFF3EE] border border-[#FAD4C5] rounded-lg px-2.5 py-1.5">
+                    <div className="text-[11px] font-semibold text-brand-deep bg-brand-soft border border-brand-border rounded-lg px-2.5 py-1.5">
                       Kỳ tới: ngày {dd}/{mm}/{upcoming.solar.year} Dương lịch (
                       {upcoming.lunar.day}/{upcoming.lunar.month}
                       {leapLabel} ÂL)
@@ -1134,7 +1140,7 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
           ) : (
             <div>
               <span className="block text-xs font-semibold text-slate-700 mb-1.5">
-                Lặp lại hằng tuần <span className="text-[#E85627]">*</span>
+                Lặp lại hằng tuần <span className="text-brand-primary">*</span>
               </span>
               <div className="grid grid-cols-7 gap-1.5">
                 {WEEKDAY_OPTIONS.map((day) => {
@@ -1148,7 +1154,7 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
                       onClick={() => toggleWeekday(day.value)}
                       className={`h-11 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
                         selected
-                          ? 'bg-[#E85627] border-[#E85627] text-white shadow-2xs'
+                          ? 'bg-brand-primary border-brand-primary text-white shadow-2xs'
                           : 'bg-slate-50 border-slate-200 text-slate-600 hover:border-slate-300 hover:bg-slate-100'
                       }`}
                     >
@@ -1179,7 +1185,7 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
                   if (formError) setFormError(null);
                 }}
                 placeholder="0"
-                className="w-full h-11 px-3.5 text-sm font-semibold font-mono-num bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-[#E85627]"
+                className="w-full h-11 px-3.5 text-sm font-semibold font-mono-num bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-brand-primary"
               />
               <div className="mt-1 text-[11px] text-slate-500">0 = chỉ báo đúng giờ</div>
             </div>
@@ -1202,7 +1208,7 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
                     if (formError) setFormError(null);
                   }}
                   placeholder="0"
-                  className="w-full h-11 px-3.5 text-sm font-semibold font-mono-num bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-[#E85627]"
+                  className="w-full h-11 px-3.5 text-sm font-semibold font-mono-num bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-brand-primary"
                 />
                 <div className="mt-1 text-[11px] text-slate-500">
                   Tối đa 60 · tự dừng sau 1 giờ
@@ -1225,7 +1231,7 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
               value={note}
               onChange={(e) => setNote(e.target.value)}
               placeholder="Ghi chú thêm (không bắt buộc)..."
-              className="w-full h-11 px-3.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-[#E85627] placeholder:text-slate-400"
+              className="w-full h-11 px-3.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-brand-primary placeholder:text-slate-400"
             />
           </div>
 
@@ -1246,7 +1252,7 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
             </button>
             <button
               type="submit"
-              className="h-11 px-5 text-sm font-bold text-white bg-gradient-to-r from-[#E85627] to-[#F79A2E] hover:from-[#D1481C] hover:to-[#E5881D] rounded-xl cursor-pointer shadow-xs transition-all"
+              className="h-11 px-5 text-sm font-bold text-white bg-gradient-to-r from-brand-primary to-brand-secondary hover:from-brand-primary-hover hover:to-brand-secondary-hover rounded-xl cursor-pointer shadow-xs transition-all"
             >
               {editingId ? 'Lưu thay đổi' : 'Lưu nhắc nhở'}
             </button>
@@ -1348,7 +1354,7 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
                 }}
                 className={`scroll-mt-20 bg-white rounded-xl border p-3.5 shadow-2xs transition-all space-y-2 ${
                   isHighlighted
-                    ? 'ring-2 ring-[#E85627] border-[#E85627] bg-[#FFF8F5]/40'
+                    ? 'ring-2 ring-brand-primary border-brand-primary bg-[#FFF8F5]/40'
                     : !rem.enabled
                     ? 'border-slate-200/70 opacity-60'
                     : isMonthly && monthlyStatus?.state === 'completed'
@@ -1366,7 +1372,7 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
                     <span className="font-mono-num text-2xl font-extrabold tracking-tight text-slate-900 leading-none">
                       {clockMain}
                     </span>
-                    <span className="text-xs font-bold text-[#E85627]">{t12.period}</span>
+                    <span className="text-xs font-bold text-brand-primary">{t12.period}</span>
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0">
@@ -1384,7 +1390,7 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
                             }
                             aria-label="Bỏ tích hoàn thành tháng này"
                             title="Bỏ tích · đặt lại chưa xong tháng này"
-                            className="w-7 h-7 inline-flex items-center justify-center rounded-full border border-slate-200 bg-white text-slate-400 hover:text-[#E85627] hover:border-[#FAD4C5] hover:bg-[#FFF3EE] cursor-pointer transition-colors shrink-0"
+                            className="w-7 h-7 inline-flex items-center justify-center rounded-full border border-slate-200 bg-white text-slate-400 hover:text-brand-primary hover:border-brand-border hover:bg-brand-soft cursor-pointer transition-colors shrink-0"
                           >
                             <RotateCcw className="w-3.5 h-3.5" />
                           </button>
@@ -1434,7 +1440,7 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
                           onClick={() => restoreCurrentOccurrence(rem.id)}
                           aria-label="Hoàn tác đã xong hôm nay"
                           title="Hoàn tác · bật lại nhắc nhở hôm nay"
-                          className="w-7 h-7 inline-flex items-center justify-center rounded-full border border-slate-200 bg-white text-slate-400 hover:text-[#E85627] hover:border-[#FAD4C5] hover:bg-[#FFF3EE] cursor-pointer transition-colors shrink-0"
+                          className="w-7 h-7 inline-flex items-center justify-center rounded-full border border-slate-200 bg-white text-slate-400 hover:text-brand-primary hover:border-brand-border hover:bg-brand-soft cursor-pointer transition-colors shrink-0"
                         >
                           <RotateCcw className="w-3.5 h-3.5" />
                         </button>
@@ -1448,7 +1454,7 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
                       onClick={() => toggleEnabled(rem.id)}
                       title={rem.enabled ? 'Tắt nhắc nhở' : 'Bật nhắc nhở'}
                       className={`w-10 h-6 rounded-full p-0.5 transition-colors cursor-pointer shrink-0 ${
-                        rem.enabled ? 'bg-[#E85627]' : 'bg-slate-300'
+                        rem.enabled ? 'bg-brand-primary' : 'bg-slate-300'
                       }`}
                     >
                       <span
@@ -1471,14 +1477,14 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
                         : isMonthly && monthlyStatus?.state === 'overdue'
                         ? 'bg-amber-100 text-amber-800'
                         : isMonthly && monthlyStatus?.state === 'due_today'
-                        ? 'bg-[#FFF3EE] text-[#C94218]'
+                        ? 'bg-brand-soft text-brand-deep'
                         : !nextPush
                         ? 'bg-slate-100 text-slate-500'
                         : nextPush.kind === 'repeat'
                         ? 'bg-rose-100 text-rose-700'
                         : nextPush.kind === 'pre'
                         ? 'bg-amber-50 text-amber-800'
-                        : 'bg-[#FFF3EE] text-[#C94218]'
+                        : 'bg-brand-soft text-brand-deep'
                     }`}
                   >
                     {countdownLabel}
@@ -1508,7 +1514,7 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
                     <button
                       type="button"
                       onClick={() => downloadReminderIcs(rem)}
-                      className="p-1.5 text-slate-400 hover:text-[#E85627] cursor-pointer rounded-lg hover:bg-[#FFF3EE]"
+                      className="p-1.5 text-slate-400 hover:text-brand-primary cursor-pointer rounded-lg hover:bg-brand-soft"
                       title="Thêm vào Lịch thiết bị (.ics) để báo khi tắt màn hình"
                     >
                       <CalendarPlus className="w-4 h-4" />
@@ -1545,7 +1551,7 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
                         className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md ${
                           isLunarMonthly
                             ? 'bg-amber-50 text-amber-800 border border-amber-200/80'
-                            : 'bg-[#FFF3EE] text-[#C94218]'
+                            : 'bg-brand-soft text-brand-deep'
                         }`}
                       >
                         <CalendarDays className="w-3 h-3" />
@@ -1576,7 +1582,7 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
                             key={day.value}
                             className={`w-6 h-6 inline-flex items-center justify-center rounded-md text-[10px] font-bold ${
                               active
-                                ? 'bg-[#FFF3EE] text-[#C94218]'
+                                ? 'bg-brand-soft text-brand-deep'
                                 : 'text-slate-300 bg-slate-50'
                             }`}
                           >
@@ -1636,13 +1642,13 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
                     </span>
                     {sched.leadMinutes > 0 && (
                       <span className="inline-flex items-center gap-1">
-                        <BellRing className="w-3 h-3 text-[#F79A2E]" />
+                        <BellRing className="w-3 h-3 text-brand-secondary" />
                         Báo trước {sched.leadMinutes}p
                       </span>
                     )}
                     {!isMonthly && sched.repeatAfterMinutes > 0 && (
                       <span className="inline-flex items-center gap-1">
-                        <RotateCw className="w-3 h-3 text-[#E85627]" />
+                        <RotateCw className="w-3 h-3 text-brand-primary" />
                         Nhắc lại mỗi {sched.repeatAfterMinutes}p (tối đa 1g)
                       </span>
                     )}
@@ -1695,14 +1701,28 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
               >
                 Số tiền thực tế (tuỳ chọn)
               </label>
-              <input
-                id="monthly-complete-amount"
-                type="text"
-                inputMode="numeric"
+              <div className="relative">
+                <input
+                  id="monthly-complete-amount"
+                  type="text"
+                  inputMode="numeric"
+                  value={completionAmountInput}
+                  onChange={(e) => {
+                    setCompletionAmountInput(formatInputNumber(e.target.value));
+                    completionVoice.clearFeedback();
+                  }}
+                  placeholder="VD: 2.500.000"
+                  className="w-full h-11 pl-3.5 pr-12 text-sm font-bold font-mono-num bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-brand-primary"
+                />
+                <div className="absolute right-1.5 top-1/2 -translate-y-1/2">
+                  <VoiceMoneyButton voice={completionVoice} size="sm" />
+                </div>
+              </div>
+              <AmountSuggestionBar
                 value={completionAmountInput}
-                onChange={(e) => setCompletionAmountInput(formatInputNumber(e.target.value))}
-                placeholder="VD: 2.500.000"
-                className="w-full h-11 px-3.5 text-sm font-bold font-mono-num bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-[#E85627]"
+                voice={completionVoice}
+                exampleHint="2 triệu 500"
+                onSelect={(amt) => setCompletionAmountInput(formatInputNumber(amt))}
               />
             </div>
 
@@ -1719,7 +1739,7 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
                 value={completionNoteInput}
                 onChange={(e) => setCompletionNoteInput(e.target.value)}
                 placeholder="VD: Đã chuyển khoản SHB..."
-                className="w-full h-11 px-3.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-[#E85627]"
+                className="w-full h-11 px-3.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-brand-primary"
               />
             </div>
 

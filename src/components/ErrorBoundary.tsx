@@ -50,7 +50,7 @@ export class ErrorBoundary extends Component<
     }
 
     return (
-      <div className="min-h-screen bg-[#FAF8F5] flex items-center justify-center p-4">
+      <div className="min-h-screen bg-[var(--canvas-bg)] flex items-center justify-center p-4">
         <div className="w-full max-w-sm bg-white rounded-3xl border border-slate-200 shadow-lg p-6 text-center space-y-4">
           <img
             src={APP_LOGO_URL}
@@ -67,7 +67,7 @@ export class ErrorBoundary extends Component<
           <button
             type="button"
             onClick={() => window.location.reload()}
-            className="w-full h-11 rounded-xl bg-gradient-to-r from-[#E85627] to-[#F79A2E] text-white text-sm font-bold inline-flex items-center justify-center gap-2 shadow-xs cursor-pointer"
+            className="w-full h-11 rounded-xl bg-gradient-to-r from-brand-primary to-brand-secondary text-white text-sm font-bold inline-flex items-center justify-center gap-2 shadow-xs cursor-pointer"
           >
             <RotateCw className="w-4 h-4" />
             <span>Tải lại ứng dụng</span>

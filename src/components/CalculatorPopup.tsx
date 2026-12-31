@@ -358,7 +358,7 @@ export const CalculatorPopup: React.FC<CalculatorPopupProps> = ({
                   <button
                     type="button"
                     onClick={handleCopy}
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold bg-[#FFF3EE] hover:bg-[#FFE6DC] text-[#C94218] cursor-pointer transition-colors"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold bg-brand-soft hover:bg-[#FFE6DC] text-brand-deep cursor-pointer transition-colors"
                     title="Sao chép kết quả"
                   >
                     {copied ? (
@@ -386,7 +386,7 @@ export const CalculatorPopup: React.FC<CalculatorPopupProps> = ({
             </div>
 
             {/* Display */}
-            <div className="px-4 py-3.5 bg-[#FAF8F5] text-right min-h-[82px] flex flex-col justify-end gap-1">
+            <div className="px-4 py-3.5 bg-[var(--canvas-bg)] text-right min-h-[82px] flex flex-col justify-end gap-1">
               <div
                 className={`font-mono-num font-extrabold tracking-tight text-slate-900 break-all leading-tight ${
                   displayMain.length > 14 ? 'text-xl' : 'text-[26px]'
@@ -394,7 +394,7 @@ export const CalculatorPopup: React.FC<CalculatorPopupProps> = ({
               >
                 {displayMain}
               </div>
-              <div className="min-h-[20px] font-mono-num text-sm font-bold text-[#E85627]">
+              <div className="min-h-[20px] font-mono-num text-sm font-bold text-brand-primary">
                 {showPreview && previewResult !== null ? `= ${formatNumberVi(previewResult)}` : ''}
               </div>
             </div>
@@ -427,7 +427,7 @@ export const CalculatorPopup: React.FC<CalculatorPopupProps> = ({
               <button
                 type="button"
                 onClick={() => appendOperator('/')}
-                className="h-12 rounded-xl bg-[#FFF3EE] hover:bg-[#FFE4D9] active:scale-95 text-[#D1481C] text-xl font-bold cursor-pointer transition-all"
+                className="h-12 rounded-xl bg-brand-soft hover:bg-[#FFE4D9] active:scale-95 text-brand-primary-hover text-xl font-bold cursor-pointer transition-all"
               >
                 ÷
               </button>
@@ -446,7 +446,7 @@ export const CalculatorPopup: React.FC<CalculatorPopupProps> = ({
               <button
                 type="button"
                 onClick={() => appendOperator('*')}
-                className="h-12 rounded-xl bg-[#FFF3EE] hover:bg-[#FFE4D9] active:scale-95 text-[#D1481C] text-xl font-bold cursor-pointer transition-all"
+                className="h-12 rounded-xl bg-brand-soft hover:bg-[#FFE4D9] active:scale-95 text-brand-primary-hover text-xl font-bold cursor-pointer transition-all"
               >
                 ×
               </button>
@@ -465,7 +465,7 @@ export const CalculatorPopup: React.FC<CalculatorPopupProps> = ({
               <button
                 type="button"
                 onClick={() => appendOperator('-')}
-                className="h-12 rounded-xl bg-[#FFF3EE] hover:bg-[#FFE4D9] active:scale-95 text-[#D1481C] text-xl font-bold cursor-pointer transition-all"
+                className="h-12 rounded-xl bg-brand-soft hover:bg-[#FFE4D9] active:scale-95 text-brand-primary-hover text-xl font-bold cursor-pointer transition-all"
               >
                 −
               </button>
@@ -484,7 +484,7 @@ export const CalculatorPopup: React.FC<CalculatorPopupProps> = ({
               <button
                 type="button"
                 onClick={() => appendOperator('+')}
-                className="h-12 rounded-xl bg-[#FFF3EE] hover:bg-[#FFE4D9] active:scale-95 text-[#D1481C] text-xl font-bold cursor-pointer transition-all"
+                className="h-12 rounded-xl bg-brand-soft hover:bg-[#FFE4D9] active:scale-95 text-brand-primary-hover text-xl font-bold cursor-pointer transition-all"
               >
                 +
               </button>
@@ -514,7 +514,7 @@ export const CalculatorPopup: React.FC<CalculatorPopupProps> = ({
               <button
                 type="button"
                 onClick={handleEquals}
-                className="h-12 rounded-xl bg-gradient-to-r from-[#E85627] to-[#F79A2E] hover:brightness-105 active:scale-95 text-white text-xl font-extrabold shadow-xs cursor-pointer transition-all"
+                className="h-12 rounded-xl bg-gradient-to-r from-brand-primary to-brand-secondary hover:brightness-105 active:scale-95 text-white text-xl font-extrabold shadow-xs cursor-pointer transition-all"
               >
                 =
               </button>
@@ -563,15 +563,15 @@ export const FloatingCalculator: React.FC<FloatingCalculatorProps> = ({ visible 
             title="Máy tính nhanh"
             className={`fixed z-40 right-[max(14px,env(safe-area-inset-right))] bottom-[calc(max(12px,env(safe-area-inset-bottom))+68px)] sm:right-6 sm:bottom-20 w-12 h-12 rounded-2xl flex items-center justify-center cursor-pointer active:scale-95 transition-all select-none ${
               open
-                ? 'bg-gradient-to-br from-[#E85627] to-[#F79A2E] text-white border border-white/30 shadow-[0_10px_24px_-4px_rgba(232,86,39,0.45)]'
-                : 'bg-white/80 hover:bg-white backdrop-blur-xl backdrop-saturate-150 text-[#E85627] border border-white/90 ring-1 ring-slate-900/10 shadow-[0_10px_26px_-6px_rgba(15,23,42,0.22),0_4px_14px_rgba(232,86,39,0.14)]'
+                ? 'bg-gradient-to-br from-brand-primary to-brand-secondary text-white border border-white/30 shadow-[0_10px_24px_-4px_rgba(232,86,39,0.45)]'
+                : 'bg-white/80 hover:bg-white backdrop-blur-xl backdrop-saturate-150 text-brand-primary border border-white/90 ring-1 ring-slate-900/10 shadow-[0_10px_26px_-6px_rgba(15,23,42,0.22),0_4px_14px_rgba(232,86,39,0.14)]'
             }`}
           >
             {open ? <X className="w-5 h-5" /> : <Calculator className="w-5 h-5" />}
             {!open && hasSavedValue && (
               <span
                 aria-hidden="true"
-                className="absolute top-2 right-2 w-2 h-2 rounded-full bg-[#E85627] ring-2 ring-white"
+                className="absolute top-2 right-2 w-2 h-2 rounded-full bg-brand-primary ring-2 ring-white"
               />
             )}
           </motion.button>

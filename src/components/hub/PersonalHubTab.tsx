@@ -58,7 +58,7 @@ export const PersonalHubTab: React.FC<PersonalHubTabProps> = ({
               onClick={() => setSection(t.id)}
               className={`py-2.5 px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
                 active
-                  ? 'bg-gradient-to-r from-[#E85627] to-[#F79A2E] text-white shadow-xs'
+                  ? 'bg-gradient-to-r from-brand-primary to-brand-secondary text-white shadow-xs'
                   : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
               }`}
             >

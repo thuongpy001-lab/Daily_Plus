@@ -1,8 +1,9 @@
 import React, { useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { ImagePlus, X, Loader2, RotateCcw, Upload } from 'lucide-react';
-import { APP_LOGO_URL, DEFAULT_LOGIN_BG_URL } from '../constants';
+import { APP_LOGO_URL } from '../constants';
 import { saveLoginBackgroundFromFile } from '../utils/imageUtils';
+import { AppTheme, getThemeAssets, isTetTheme } from '../utils/theme';
 import { AuthErrorKind, AuthErrorNotice } from './AuthErrorNotice';
 
 interface LoginScreenProps {
@@ -15,6 +16,7 @@ interface LoginScreenProps {
   errorKind: AuthErrorKind | null;
   isRecheckingDomain?: boolean;
   onRecheckDomain?: () => Promise<void>;
+  theme?: AppTheme;
 }
 
 const GoogleGIcon: React.FC<{ className?: string }> = ({ className = 'w-5 h-5' }) => (
@@ -48,14 +50,18 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   errorKind,
   isRecheckingDomain = false,
   onRecheckDomain,
+  theme = 'tet-chibi' as AppTheme,
 }) => {
+  const isTet = isTetTheme(theme);
+  const isChibi = theme === 'tet-chibi';
+  const assets = getThemeAssets(theme);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [showBgSheet, setShowBgSheet] = useState(false);
   const [bgError, setBgError] = useState<string | null>(null);
   const [isProcessingBg, setIsProcessingBg] = useState(false);
 
   const hasCustomBg = Boolean(loginBgUrl);
-  const activeBg = hasCustomBg ? loginBgUrl : DEFAULT_LOGIN_BG_URL;
+  const activeBg = hasCustomBg ? loginBgUrl : assets.loginBgUrl;
 
   const handleFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -79,27 +85,40 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-hidden bg-[#0e0e10] flex items-center justify-center select-none">
-      {/* Soft ambient blurred backdrop on desktop/wide screens */}
+    <div
+      className={`fixed inset-0 z-50 overflow-hidden flex items-center justify-center select-none ${
+        isTet ? 'bg-[#260609]' : 'bg-[#0e0e10]'
+      }`}
+    >
       <img
         src={activeBg}
         alt=""
         aria-hidden="true"
+        referrerPolicy="no-referrer"
         className="hidden sm:block absolute inset-0 w-full h-full object-cover object-center blur-3xl scale-110 opacity-45"
         draggable={false}
       />
 
-      {/* Exact 390:844 (780x1688) portrait stage */}
-      <div className="relative w-full h-full sm:w-auto sm:h-[min(94dvh,844px)] sm:aspect-[390/844] sm:rounded-[36px] sm:overflow-hidden sm:shadow-2xl sm:border sm:border-white/15 bg-[#121213] flex flex-col justify-end overflow-hidden">
-        {/* Background image fit cleanly to 780x1688 / 390x844 ratio */}
+      <div
+        className={`relative w-full h-full sm:w-auto sm:h-[min(94dvh,844px)] sm:aspect-[390/844] sm:rounded-[36px] sm:overflow-hidden sm:shadow-2xl flex flex-col justify-end overflow-hidden ${
+          isTet ? 'sm:border sm:border-[#F5CC65]/25 bg-[#3B080D]' : 'sm:border sm:border-white/15 bg-[#121213]'
+        }`}
+      >
         <div className="absolute inset-0 overflow-hidden">
           <img
             src={activeBg}
             alt=""
-            className="w-full h-full object-cover object-center"
+            referrerPolicy="no-referrer"
+            className={`w-full h-full object-cover ${isChibi && !hasCustomBg ? 'object-top' : 'object-center'}`}
             draggable={false}
           />
-          <div className="absolute inset-0 bg-gradient-to-b from-black/35 via-black/5 to-black/30" />
+          <div
+            className={`absolute inset-0 ${
+              isTet
+                ? 'bg-gradient-to-b from-[#2A0508]/15 via-transparent to-[#1E0406]/55'
+                : 'bg-gradient-to-b from-black/35 via-black/5 to-black/30'
+            }`}
+          />
         </div>
 
         {/* Top-right floating controls */}
@@ -111,7 +130,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               setShowBgSheet(true);
             }}
             aria-label="Đổi ảnh nền"
-            className="w-10 h-10 rounded-full bg-black/40 hover:bg-black/55 active:scale-95 backdrop-blur-md border border-white/20 text-white flex items-center justify-center transition-all cursor-pointer"
+            className="w-10 h-10 rounded-full bg-black/35 hover:bg-black/55 active:scale-95 backdrop-blur-md border border-white/25 text-white flex items-center justify-center transition-all cursor-pointer"
           >
             <ImagePlus className="w-[18px] h-[18px]" />
           </button>
@@ -120,98 +139,134 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             onClick={onEnterGuest}
             disabled={isSigningIn}
             aria-label="Vào ứng dụng ngay"
-            className="w-10 h-10 rounded-full bg-black/40 hover:bg-black/55 active:scale-95 backdrop-blur-md border border-white/20 text-white flex items-center justify-center transition-all cursor-pointer disabled:opacity-50"
+            className="w-10 h-10 rounded-full bg-black/35 hover:bg-black/55 active:scale-95 backdrop-blur-md border border-white/25 text-white flex items-center justify-center transition-all cursor-pointer disabled:opacity-50"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        {/* Asymmetrical frosted dark-glass bottom sheet */}
+        {/* Asymmetrical frosted bottom sheet */}
         <motion.div
           initial={{ y: 40, opacity: 0.85 }}
           animate={{ y: 0, opacity: 1 }}
           transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-          className="relative z-10 w-full h-[68%] min-h-[420px] rounded-tl-[52px] rounded-tr-none bg-gradient-to-b from-[#6e6b69]/72 via-[#3a3837]/84 to-[#141415]/96 backdrop-blur-2xl border-t border-white/15 px-6 pt-10 pb-[max(2rem,env(safe-area-inset-bottom))] flex flex-col overflow-hidden overflow-y-auto"
+          className={`relative z-10 w-full ${isChibi ? 'h-[47%] min-h-[365px]' : 'h-[62%] min-h-[400px]'} rounded-tl-[48px] rounded-tr-none backdrop-blur-xl px-6 pt-7 pb-[max(1.75rem,env(safe-area-inset-bottom))] flex flex-col justify-between overflow-hidden overflow-y-auto ${
+            isTet
+              ? 'bg-gradient-to-b from-[#6C1218]/74 via-[#44090E]/88 to-[#1F0406]/96 border-t border-[#F5CC65]/40'
+              : 'bg-gradient-to-b from-[#6e6b69]/72 via-[#3a3837]/84 to-[#141415]/96 border-t border-white/15'
+          }`}
         >
-          {/* Active sign-in progress bar */}
           {isSigningIn && (
             <div
               aria-hidden="true"
               className="pointer-events-none absolute inset-x-0 top-0 h-[3px] bg-white/10 overflow-hidden"
             >
-              <div className="h-full w-2/5 rounded-full bg-gradient-to-r from-[#E85627] via-[#F79A2E] to-[#F7C600] animate-splash-bar-sweep" />
+              <div className="h-full w-2/5 rounded-full bg-gradient-to-r from-brand-primary via-brand-secondary to-[#F7D373] animate-splash-bar-sweep" />
             </div>
           )}
 
-          {/* Brand Row */}
-          <div className="flex items-center gap-2">
-            <img
-              src={APP_LOGO_URL}
-              alt="Hũ Tài Chính"
-              className="w-7 h-7 rounded-lg object-cover shadow-xs shrink-0"
-            />
-            <span className="text-white font-bold text-[15px] tracking-tight">
-              Hũ Tài Chính
-            </span>
-            <span className="px-1.5 py-[2px] rounded-[4px] bg-white text-[#18181B] text-[9px] font-extrabold leading-none tracking-tight -mt-2">
-              Plus
-            </span>
-          </div>
-
-          {/* Heading */}
-          <h1 className="mt-7 mb-7 text-[23px] font-bold text-white leading-[1.32] tracking-tight">
-            Đăng nhập ngay để trải nghiệm
-            <br />
-            nhiều tiện ích
-          </h1>
-
-          {/* Action Buttons */}
-          <div className="space-y-3">
-            <button
-              type="button"
-              onClick={() => void onGoogleSignIn()}
-              disabled={isSigningIn}
-              className="w-full h-[54px] rounded-2xl bg-[#232325]/95 hover:bg-[#2c2c30] active:scale-[0.99] border border-white/10 text-[#F7C600] font-bold text-[15px] px-4 flex items-center justify-center gap-2.5 transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
-            >
-              {isSigningIn ? (
-                <>
-                  <Loader2 className="w-5 h-5 animate-spin text-[#F7C600]" />
-                  <span>Đang đăng nhập...</span>
-                </>
+          <div>
+            <div className="flex items-center gap-2.5">
+              {isTet ? (
+                <div className="w-8 h-8 rounded-lg overflow-hidden border border-[#F5CC65]/60 shrink-0 bg-[#96161D]">
+                  <img
+                    src={assets.emblemUrl}
+                    alt="Hũ Tài Chính"
+                    referrerPolicy="no-referrer"
+                    className={`w-full h-full ${assets.emblemCropClass}`}
+                  />
+                </div>
               ) : (
-                <>
-                  <span>Đăng nhập bằng tài khoản Google</span>
-                  <GoogleGIcon className="w-[22px] h-[22px] shrink-0" />
-                </>
+                <img
+                  src={APP_LOGO_URL}
+                  alt="Hũ Tài Chính"
+                  className="w-7 h-7 rounded-lg object-cover shadow-xs shrink-0"
+                />
               )}
-            </button>
+              <span
+                className={`font-bold text-[15px] tracking-tight ${
+                  isTet ? 'text-[#FFE9B0]' : 'text-white'
+                }`}
+              >
+                Hũ Tài Chính
+              </span>
+            </div>
 
-            <button
-              type="button"
-              onClick={onEnterGuest}
-              disabled={isSigningIn}
-              className="w-full h-[54px] rounded-2xl bg-[#232325]/95 hover:bg-[#2c2c30] active:scale-[0.99] border border-white/10 text-[#F7C600] font-bold text-[15px] px-4 flex items-center justify-center transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
-            >
-              Trải nghiệm ngay
-            </button>
+            {isTet ? (
+              <div className="mt-4 mb-5">
+                <p className="text-xs font-medium text-[#F5CC65] tracking-wide">
+                  Tết cổ truyền Việt Nam
+                </p>
+                <h1 className="mt-1 font-display text-[26px] font-bold text-white leading-[1.2] tracking-tight">
+                  Xuân Đinh Mùi 2027
+                </h1>
+                <p className="mt-1.5 text-[13px] text-[#FCE6D4]/88 leading-relaxed">
+                  Đăng nhập để đồng bộ quỹ thu nhập, ngân sách và nhắc nhở lịch Âm mọi lúc.
+                </p>
+              </div>
+            ) : (
+              <h1 className="mt-7 mb-7 text-[23px] font-bold text-white leading-[1.32] tracking-tight">
+                Đăng nhập ngay để trải nghiệm
+                <br />
+                nhiều tiện ích
+              </h1>
+            )}
           </div>
 
-          {/* Error notice */}
-          {errorMessage && (
-            <div className="mt-4">
-              <AuthErrorNotice
-                message={errorMessage}
-                kind={errorKind}
-                variant="dark"
-                isRechecking={isRecheckingDomain}
-                onRecheckDomain={onRecheckDomain}
-              />
+          <div>
+            <div className="space-y-3">
+              <button
+                type="button"
+                onClick={() => void onGoogleSignIn()}
+                disabled={isSigningIn}
+                className={`w-full h-[52px] rounded-2xl active:scale-[0.99] font-bold text-[15px] px-4 flex items-center justify-center gap-2.5 transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
+                  isTet
+                    ? 'bg-gradient-to-r from-[#F5CC65] to-[#E2AD3B] hover:brightness-105 text-[#3B0A0E] shadow-[0_8px_22px_-8px_rgba(245,204,101,0.5)]'
+                    : 'bg-[#232325]/95 hover:bg-[#2c2c30] border border-white/10 text-[#F7C600]'
+                }`}
+              >
+                {isSigningIn ? (
+                  <>
+                    <Loader2 className={`w-5 h-5 animate-spin ${isTet ? 'text-[#3B0A0E]' : 'text-[#F7C600]'}`} />
+                    <span>Đang đăng nhập...</span>
+                  </>
+                ) : (
+                  <>
+                    <span>Đăng nhập bằng Google</span>
+                    <GoogleGIcon className="w-[22px] h-[22px] shrink-0" />
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={onEnterGuest}
+                disabled={isSigningIn}
+                className={`w-full h-[52px] rounded-2xl active:scale-[0.99] font-bold text-[15px] px-4 flex items-center justify-center transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
+                  isTet
+                    ? 'bg-[#2D070A]/80 hover:bg-[#3F0B0F] border border-[#F5CC65]/35 text-[#FFE9B0]'
+                    : 'bg-[#232325]/95 hover:bg-[#2c2c30] border border-white/10 text-[#F7C600]'
+                }`}
+              >
+                Trải nghiệm ngay
+              </button>
             </div>
-          )}
+
+            {errorMessage && (
+              <div className="mt-4">
+                <AuthErrorNotice
+                  message={errorMessage}
+                  kind={errorKind}
+                  variant="dark"
+                  isRechecking={isRecheckingDomain}
+                  onRecheckDomain={onRecheckDomain}
+                />
+              </div>
+            )}
+          </div>
         </motion.div>
       </div>
 
-      {/* Hidden file input */}
       <input
         ref={fileInputRef}
         type="file"
@@ -220,7 +275,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         className="hidden"
       />
 
-      {/* Background Picker Bottom Sheet */}
       <AnimatePresence>
         {showBgSheet && (
           <motion.div
@@ -259,9 +313,16 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 <img
                   src={activeBg}
                   alt="Xem trước ảnh nền"
-                  className="w-full h-full object-cover object-center"
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover object-top"
                 />
-                <div className="absolute inset-x-0 bottom-0 h-[68%] rounded-tl-[20px] bg-gradient-to-b from-[#6e6b69]/70 via-[#3a3837]/82 to-[#141415]/95 border-t border-white/20 pointer-events-none" />
+                <div
+                  className={`absolute inset-x-0 bottom-0 h-[48%] rounded-tl-[20px] pointer-events-none ${
+                    isTet
+                      ? 'bg-gradient-to-b from-[#6C1218]/78 via-[#44090E]/88 to-[#1F0406]/96 border-t border-[#F5CC65]/35'
+                      : 'bg-gradient-to-b from-[#6e6b69]/70 via-[#3a3837]/82 to-[#141415]/95 border-t border-white/20'
+                  }`}
+                />
               </div>
 
               {bgError && (
@@ -275,7 +336,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
                   disabled={isProcessingBg}
-                  className="w-full h-11 rounded-xl bg-gradient-to-r from-[#E85627] to-[#F79A2E] text-white font-bold text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                  className="w-full h-11 rounded-xl bg-gradient-to-r from-brand-primary to-brand-secondary text-white font-bold text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
                 >
                   {isProcessingBg ? (
                     <>

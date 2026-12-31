@@ -18,6 +18,18 @@ import { HubNavigationRequest, PersonalHubTab } from './components/hub/PersonalH
 import { LoginScreen } from './components/LoginScreen';
 import { PreLoginSplash } from './components/PreLoginSplash';
 import { AuthErrorKind } from './components/AuthErrorNotice';
+import { TetBanner, TetBlossomPetals } from './components/TetDecorations';
+import {
+  AppTheme,
+  applyAppTheme,
+  isTetTheme,
+  loadAppTheme,
+  loadTetBannerDismissed,
+  loadTetPetalsEnabled,
+  saveAppTheme,
+  saveTetBannerDismissed,
+  saveTetPetalsEnabled,
+} from './utils/theme';
 import { AppSettings, AllocationRecord, BudgetSession, FundRule } from './types';
 import { HubData, ReminderItem } from './types/hub';
 import { APP_LOGO_URL, DEFAULT_SETTINGS, STORAGE_KEYS } from './constants';
@@ -337,6 +349,34 @@ export default function App() {
   const [displayName, setDisplayName] = useState<string>(() =>
     safeGetLocalStorage(STORAGE_KEYS.USER_DISPLAY_NAME)
   );
+  const [appTheme, setAppTheme] = useState<AppTheme>(() => loadAppTheme());
+  const [tetPetalsEnabled, setTetPetalsEnabled] = useState<boolean>(() => loadTetPetalsEnabled());
+  const [tetBannerDismissed, setTetBannerDismissed] = useState<boolean>(() =>
+    loadTetBannerDismissed()
+  );
+
+  useEffect(() => {
+    applyAppTheme(appTheme);
+  }, [appTheme]);
+
+  const handleChangeAppTheme = useCallback((next: AppTheme) => {
+    setAppTheme(next);
+    saveAppTheme(next);
+    if (isTetTheme(next)) {
+      setTetBannerDismissed(false);
+      saveTetBannerDismissed(false);
+    }
+  }, []);
+
+  const handleChangeTetPetalsEnabled = useCallback((enabled: boolean) => {
+    setTetPetalsEnabled(enabled);
+    saveTetPetalsEnabled(enabled);
+  }, []);
+
+  const handleChangeTetBannerDismissed = useCallback((dismissed: boolean) => {
+    setTetBannerDismissed(dismissed);
+    saveTetBannerDismissed(dismissed);
+  }, []);
 
   // App data state
   const [settings, setSettings] = useState<AppSettings>(() => loadInitialSettings());
@@ -1413,18 +1453,21 @@ export default function App() {
             errorKind={authErrorKind}
             isRecheckingDomain={isRecheckingDomain}
             onRecheckDomain={handleRecheckDomain}
+            theme={appTheme}
           />
         ) : (
-          <div className="min-h-screen bg-[#FAF8F5] text-slate-800 flex flex-col antialiased">
+          <div className="min-h-screen bg-[var(--canvas-bg)] text-slate-800 flex flex-col antialiased">
+            <TetBlossomPetals enabled={tetPetalsEnabled} theme={appTheme} />
             {/* Top Navigation Header */}
       <Header
         activeTab={activeTab}
         onSelectTab={handleSelectTab}
         brand={hubData.brand}
+        theme={appTheme}
       />
 
       {/* Main Content Area with bottom clearance for floating iPhone flybutton dock */}
-      <main className="flex-1 px-3 sm:px-6 pt-3.5 sm:py-5 pb-24 max-w-6xl w-full mx-auto">
+      <main className="relative z-10 flex-1 px-3 sm:px-6 pt-3.5 sm:py-5 pb-24 max-w-6xl w-full mx-auto">
         {quotaExceeded && !quotaBannerDismissed && (
           <div className="mb-3.5 px-3.5 py-2.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2.5">
             <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
@@ -1435,7 +1478,7 @@ export default function App() {
                 href={FIREBASE_CONSOLE_UPGRADE_URL}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="font-bold underline text-[#C94218]"
+                className="font-bold underline text-brand-deep"
               >
                 Nâng cấp gói
               </a>
@@ -1459,8 +1502,14 @@ export default function App() {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -6 }}
               transition={{ duration: 0.15 }}
-              className="space-y-5"
+              className="space-y-4 sm:space-y-5"
             >
+              {isTetTheme(appTheme) && !tetBannerDismissed && (
+                <TetBanner
+                  theme={appTheme}
+                  onDismiss={() => handleChangeTetBannerDismissed(true)}
+                />
+              )}
               <AllocateTab
                 settings={settings}
                 onUpdateSettings={handleUpdateSettings}
@@ -1583,6 +1632,12 @@ export default function App() {
                 onGoogleSignIn={handleGoogleSignIn}
                 onSignOut={handleSignOut}
                 navigationRequest={settingsNavRequest}
+                appTheme={appTheme}
+                onChangeAppTheme={handleChangeAppTheme}
+                tetPetalsEnabled={tetPetalsEnabled}
+                onChangeTetPetalsEnabled={handleChangeTetPetalsEnabled}
+                tetBannerDismissed={tetBannerDismissed}
+                onChangeTetBannerDismissed={handleChangeTetBannerDismissed}
               />
             </motion.div>
           )}
@@ -1598,12 +1653,17 @@ export default function App() {
       <BottomNav
         activeTab={activeTab}
         onSelectTab={handleSelectTab}
+        theme={appTheme}
       />
           </div>
         )
       )}
       {!splashDone && (
-        <PreLoginSplash isReady={authReady} onComplete={() => setSplashDone(true)} />
+        <PreLoginSplash
+          isReady={authReady}
+          onComplete={() => setSplashDone(true)}
+          theme={appTheme}
+        />
       )}
     </>
   );

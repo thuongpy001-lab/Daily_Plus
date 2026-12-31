@@ -15,7 +15,7 @@ export const PWAInstallButton: React.FC = () => {
       <button
         type="button"
         onClick={install}
-        className="flex items-center gap-1.5 rounded-full bg-gradient-to-r from-[#E85627] to-[#F79A2E] px-3 py-1.5 text-xs font-bold text-white shadow-xs hover:brightness-110 transition-all active:scale-95 cursor-pointer shrink-0"
+        className="flex items-center gap-1.5 rounded-full bg-gradient-to-r from-brand-primary to-brand-secondary px-3 py-1.5 text-xs font-bold text-white shadow-xs hover:brightness-110 transition-all active:scale-95 cursor-pointer shrink-0"
       >
         <Download className="w-3.5 h-3.5 shrink-0" />
         <span>Cài app</span>
@@ -31,7 +31,7 @@ export const PWAInstallButton: React.FC = () => {
           onClick={() => setShowIOSGuide(true)}
           className="flex items-center gap-1.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/20 px-3 py-1.5 text-xs font-semibold text-white transition-all active:scale-95 cursor-pointer shrink-0"
         >
-          <PlusSquare className="w-3.5 h-3.5 text-[#F79A2E] shrink-0" />
+          <PlusSquare className="w-3.5 h-3.5 text-brand-secondary shrink-0" />
           <span>Ra MH chính</span>
         </button>
 
@@ -66,7 +66,7 @@ export const PWAInstallButton: React.FC = () => {
 
               <div className="space-y-2.5 text-xs text-slate-700 bg-slate-50 rounded-xl p-3.5 border border-slate-200/80">
                 <div className="flex items-center gap-2.5">
-                  <span className="w-5 h-5 rounded-full bg-[#E85627] text-white font-bold flex items-center justify-center shrink-0 text-[11px]">
+                  <span className="w-5 h-5 rounded-full bg-brand-primary text-white font-bold flex items-center justify-center shrink-0 text-[11px]">
                     1
                   </span>
                   <span className="flex items-center gap-1 flex-wrap">
@@ -74,7 +74,7 @@ export const PWAInstallButton: React.FC = () => {
                   </span>
                 </div>
                 <div className="flex items-center gap-2.5">
-                  <span className="w-5 h-5 rounded-full bg-[#E85627] text-white font-bold flex items-center justify-center shrink-0 text-[11px]">
+                  <span className="w-5 h-5 rounded-full bg-brand-primary text-white font-bold flex items-center justify-center shrink-0 text-[11px]">
                     2
                   </span>
                   <span>
@@ -86,7 +86,7 @@ export const PWAInstallButton: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setShowIOSGuide(false)}
-                className="w-full py-2.5 rounded-xl bg-gradient-to-r from-[#E85627] to-[#F79A2E] text-white text-xs font-bold shadow-xs cursor-pointer"
+                className="w-full py-2.5 rounded-xl bg-gradient-to-r from-brand-primary to-brand-secondary text-white text-xs font-bold shadow-xs cursor-pointer"
               >
                 Đã hiểu
               </button>

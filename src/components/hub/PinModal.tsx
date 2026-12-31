@@ -52,7 +52,7 @@ export const PinModal: React.FC<PinModalProps> = ({
       >
         <div className="flex items-start justify-between">
           <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-xl bg-[#FFF3EE] text-[#E85627] border border-[#FAD4C5] flex items-center justify-center shrink-0">
+            <div className="w-8 h-8 rounded-xl bg-brand-soft text-brand-primary border border-brand-border flex items-center justify-center shrink-0">
               <Lock className="w-4 h-4" />
             </div>
             <div>
@@ -76,7 +76,7 @@ export const PinModal: React.FC<PinModalProps> = ({
               key={idx}
               className={`w-3.5 h-3.5 rounded-full border-2 transition-all ${
                 idx < pin.length
-                  ? 'bg-[#E85627] border-[#E85627] scale-110'
+                  ? 'bg-brand-primary border-brand-primary scale-110'
                   : 'border-slate-300 bg-slate-50'
               }`}
             />

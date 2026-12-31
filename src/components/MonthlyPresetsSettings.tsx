@@ -13,6 +13,8 @@ import {
   formatInputNumber,
   parseFormattedNumber,
 } from '../utils/formatters';
+import { useVoiceMoneyInput } from '../hooks/useVoiceMoneyInput';
+import { AmountSuggestionBar, VoiceMoneyButton } from './MoneyAssistBar';
 
 interface MonthlyPresetsSettingsProps {
   onBack: () => void;
@@ -29,6 +31,10 @@ export const MonthlyPresetsSettings: React.FC<MonthlyPresetsSettingsProps> = ({ 
   const [timeInput, setTimeInput] = useState('09:00');
   const [amountInput, setAmountInput] = useState('');
   const [noteInput, setNoteInput] = useState('');
+  const amountVoice = useVoiceMoneyInput({
+    exampleHint: '2 triệu 500',
+    onAmount: (amt) => setAmountInput(formatInputNumber(amt)),
+  });
   const [formError, setFormError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
@@ -137,7 +143,7 @@ export const MonthlyPresetsSettings: React.FC<MonthlyPresetsSettingsProps> = ({ 
         <button
           type="button"
           onClick={onBack}
-          className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-800 hover:text-[#E85627] transition-colors cursor-pointer py-1"
+          className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-800 hover:text-brand-primary transition-colors cursor-pointer py-1"
         >
           <ChevronLeft className="w-5 h-5" />
           <span>Mẫu nhắc nhở hàng tháng</span>
@@ -162,7 +168,7 @@ export const MonthlyPresetsSettings: React.FC<MonthlyPresetsSettingsProps> = ({ 
             <button
               type="button"
               onClick={openCreate}
-              className="h-9 px-3 rounded-xl bg-gradient-to-r from-[#E85627] to-[#F79A2E] text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer shrink-0 shadow-xs"
+              className="h-9 px-3 rounded-xl bg-gradient-to-r from-brand-primary to-brand-secondary text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer shrink-0 shadow-xs"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Thêm mẫu</span>
@@ -181,10 +187,10 @@ export const MonthlyPresetsSettings: React.FC<MonthlyPresetsSettingsProps> = ({ 
           <form
             onSubmit={handleSave}
             noValidate
-            className="rounded-xl border border-[#FAD4C5] bg-[#FFF8F5] p-3 space-y-2.5"
+            className="rounded-xl border border-brand-border bg-[#FFF8F5] p-3 space-y-2.5"
           >
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-[#C94218]">
+              <span className="text-xs font-bold text-brand-deep">
                 {editingId ? 'Sửa mẫu nhắc nhở' : 'Thêm mẫu nhắc nhở mới'}
               </span>
               <button
@@ -199,7 +205,7 @@ export const MonthlyPresetsSettings: React.FC<MonthlyPresetsSettingsProps> = ({ 
 
             <div>
               <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                Tên khoản nhắc <span className="text-[#E85627]">*</span>
+                Tên khoản nhắc <span className="text-brand-primary">*</span>
               </label>
               <input
                 type="text"
@@ -209,7 +215,7 @@ export const MonthlyPresetsSettings: React.FC<MonthlyPresetsSettingsProps> = ({ 
                   if (formError) setFormError(null);
                 }}
                 placeholder="VD: Tiền điện, tiền internet..."
-                className="w-full h-10 px-3 text-sm font-semibold bg-white border border-slate-300 rounded-xl focus:outline-none focus:border-[#E85627]"
+                className="w-full h-10 px-3 text-sm font-semibold bg-white border border-slate-300 rounded-xl focus:outline-none focus:border-brand-primary"
               />
             </div>
 
@@ -234,7 +240,7 @@ export const MonthlyPresetsSettings: React.FC<MonthlyPresetsSettingsProps> = ({ 
                       }}
                       className={`px-3 h-7 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${
                         active
-                          ? 'bg-[#E85627] text-white'
+                          ? 'bg-brand-primary text-white'
                           : 'text-slate-600 hover:text-slate-900'
                       }`}
                     >
@@ -261,7 +267,7 @@ export const MonthlyPresetsSettings: React.FC<MonthlyPresetsSettingsProps> = ({ 
                     if (formError) setFormError(null);
                   }}
                   placeholder={calendarType === 'lunar' ? '15' : '5'}
-                  className="w-full h-10 px-3 text-sm font-bold font-mono-num bg-white border border-slate-300 rounded-xl focus:outline-none focus:border-[#E85627]"
+                  className="w-full h-10 px-3 text-sm font-bold font-mono-num bg-white border border-slate-300 rounded-xl focus:outline-none focus:border-brand-primary"
                 />
               </div>
               <div>
@@ -272,7 +278,7 @@ export const MonthlyPresetsSettings: React.FC<MonthlyPresetsSettingsProps> = ({ 
                   type="time"
                   value={timeInput}
                   onChange={(e) => setTimeInput(e.target.value || '09:00')}
-                  className="w-full h-10 px-3 text-sm font-bold font-mono-num bg-white border border-slate-300 rounded-xl focus:outline-none focus:border-[#E85627]"
+                  className="w-full h-10 px-3 text-sm font-bold font-mono-num bg-white border border-slate-300 rounded-xl focus:outline-none focus:border-brand-primary"
                 />
               </div>
             </div>
@@ -282,13 +288,27 @@ export const MonthlyPresetsSettings: React.FC<MonthlyPresetsSettingsProps> = ({ 
                 <label className="block text-[11px] font-semibold text-slate-700 mb-1">
                   Số tiền gợi ý (tuỳ chọn)
                 </label>
-                <input
-                  type="text"
-                  inputMode="numeric"
+                <div className="relative">
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={amountInput}
+                    onChange={(e) => {
+                      setAmountInput(formatInputNumber(e.target.value));
+                      amountVoice.clearFeedback();
+                    }}
+                    placeholder="VD: 2.500.000"
+                    className="w-full h-10 pl-3 pr-10 text-sm font-semibold font-mono-num bg-white border border-slate-300 rounded-xl focus:outline-none focus:border-brand-primary"
+                  />
+                  <div className="absolute right-1.5 top-1/2 -translate-y-1/2">
+                    <VoiceMoneyButton voice={amountVoice} size="xs" />
+                  </div>
+                </div>
+                <AmountSuggestionBar
                   value={amountInput}
-                  onChange={(e) => setAmountInput(formatInputNumber(e.target.value))}
-                  placeholder="VD: 2.500.000"
-                  className="w-full h-10 px-3 text-sm font-semibold font-mono-num bg-white border border-slate-300 rounded-xl focus:outline-none focus:border-[#E85627]"
+                  voice={amountVoice}
+                  exampleHint="2 triệu 500"
+                  onSelect={(amt) => setAmountInput(formatInputNumber(amt))}
                 />
               </div>
               <div>
@@ -300,7 +320,7 @@ export const MonthlyPresetsSettings: React.FC<MonthlyPresetsSettingsProps> = ({ 
                   value={noteInput}
                   onChange={(e) => setNoteInput(e.target.value)}
                   placeholder="VD: Chuyển khoản chủ nhà..."
-                  className="w-full h-10 px-3 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:border-[#E85627]"
+                  className="w-full h-10 px-3 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:border-brand-primary"
                 />
               </div>
             </div>
@@ -321,7 +341,7 @@ export const MonthlyPresetsSettings: React.FC<MonthlyPresetsSettingsProps> = ({ 
               </button>
               <button
                 type="submit"
-                className="h-9 px-4 rounded-xl bg-[#E85627] hover:bg-[#D1481C] text-white text-xs font-bold cursor-pointer"
+                className="h-9 px-4 rounded-xl bg-brand-primary hover:bg-brand-primary-hover text-white text-xs font-bold cursor-pointer"
               >
                 {editingId ? 'Lưu mẫu' : 'Thêm mẫu'}
               </button>
@@ -341,7 +361,7 @@ export const MonthlyPresetsSettings: React.FC<MonthlyPresetsSettingsProps> = ({ 
                 className="px-3 py-2.5 bg-white flex items-start justify-between gap-2"
               >
                 <div className="flex items-start gap-2.5 min-w-0">
-                  <div className="w-8 h-8 rounded-lg bg-[#FFF3EE] text-[#E85627] flex items-center justify-center shrink-0 mt-0.5">
+                  <div className="w-8 h-8 rounded-lg bg-brand-soft text-brand-primary flex items-center justify-center shrink-0 mt-0.5">
                     <CalendarClock className="w-4 h-4" />
                   </div>
                   <div className="min-w-0">

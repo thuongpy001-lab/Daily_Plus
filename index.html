@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="vi">
+<html lang="vi" data-theme="tet-chibi">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-    <meta name="theme-color" content="#E85627" />
+    <meta name="theme-color" content="#B91C22" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
@@ -18,22 +18,23 @@
     <meta property="og:description" content="Ứng dụng phân bổ ngân sách, chia quỹ thu nhập hàng tháng, tính tổng chuyển khoản nhanh và xuất báo cáo Excel." />
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@300;400;500;600;700;800&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet">
     <style>
-      .preboot-splash{position:fixed;inset:0;background:#FAF8F5;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;user-select:none;overflow:hidden}
-      .preboot-glow{position:absolute;width:224px;height:224px;border-radius:999px;background:radial-gradient(circle,rgba(232,86,39,.12),rgba(247,154,46,.08) 45%,transparent 72%);pointer-events:none}
-      .preboot-icon-wrap{position:relative;width:92px;height:92px;display:flex;align-items:center;justify-content:center}
+      .preboot-splash{position:fixed;inset:0;background:#FBF4E9;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;user-select:none;overflow:hidden}
+      .preboot-glow{position:absolute;width:240px;height:240px;border-radius:999px;background:radial-gradient(circle,rgba(184,29,36,.15),rgba(212,148,26,.11) 46%,transparent 72%);pointer-events:none}
+      .preboot-icon-wrap{position:relative;width:96px;height:96px;display:flex;align-items:center;justify-content:center}
       .preboot-svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
       .preboot-orbit{animation:pb-orbit 1.45s linear infinite}
-      .preboot-logo{position:relative;width:72px;height:72px;border-radius:22px;object-fit:cover;box-shadow:0 8px 20px -6px rgba(232,86,39,.2)}
-      .preboot-track{margin-top:24px;width:190px;height:6px;border-radius:999px;background:#EFE6DF;overflow:hidden;position:relative}
-      .preboot-bar{position:absolute;inset-block:0;width:38%;border-radius:999px;background:linear-gradient(90deg,#E85627,#F79A2E);animation:pb-sweep 1.25s ease-in-out infinite}
+      .preboot-logo{position:relative;width:74px;height:74px;border-radius:22px;object-fit:cover;box-shadow:0 10px 24px -8px rgba(140,21,27,.32)}
+      .preboot-track{margin-top:24px;width:190px;height:6px;border-radius:999px;background:#EFE0CC;overflow:hidden;position:relative}
+      .preboot-bar{position:absolute;inset-block:0;width:38%;border-radius:999px;background:linear-gradient(90deg,#B81D24,#D4941A);animation:pb-sweep 1.25s ease-in-out infinite}
+      .preboot-sub{margin-top:12px;font-family:'Playfair Display',Georgia,serif;font-size:13px;font-weight:700;color:#8C151B;letter-spacing:0.02em}
       @keyframes pb-orbit{0%{stroke-dashoffset:0}100%{stroke-dashoffset:-100}}
       @keyframes pb-sweep{0%{transform:translateX(-110%)}100%{transform:translateX(280%)}}
       @media (prefers-reduced-motion:reduce){.preboot-orbit,.preboot-bar{animation:none}}
     </style>
   </head>
-  <body class="bg-slate-50 text-slate-900 antialiased selection:bg-[#E85627] selection:text-white">
+  <body class="antialiased selection:bg-brand-primary selection:text-white">
     <div id="root">
       <div class="preboot-splash" role="status" aria-label="Đang mở ứng dụng Hũ Tài Chính">
         <div class="preboot-glow" aria-hidden="true"></div>
@@ -41,20 +42,21 @@
           <svg class="preboot-svg" viewBox="0 0 92 92" aria-hidden="true">
             <defs>
               <linearGradient id="pb-orbit-grad" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stop-color="#E85627" />
-                <stop offset="55%" stop-color="#F79A2E" />
-                <stop offset="100%" stop-color="#FFD580" />
+                <stop offset="0%" stop-color="#B81D24" />
+                <stop offset="55%" stop-color="#D4941A" />
+                <stop offset="100%" stop-color="#F5CC65" />
               </linearGradient>
             </defs>
-            <rect x="4" y="4" width="84" height="84" rx="26" fill="none" stroke="#EFE6DF" stroke-width="2.75" />
+            <rect x="4" y="4" width="84" height="84" rx="26" fill="none" stroke="#EFE0CC" stroke-width="2.75" />
             <rect class="preboot-orbit" x="4" y="4" width="84" height="84" rx="26" fill="none" stroke="url(#pb-orbit-grad)" stroke-width="3.25" stroke-linecap="round" pathLength="100" stroke-dasharray="24 76" />
           </svg>
           <img class="preboot-logo" src="/apple-touch-icon.png" alt="Hũ Tài Chính" />
         </div>
+        <div class="preboot-sub">Xuân Đinh Mùi 2027</div>
         <div class="preboot-track"><div class="preboot-bar"></div></div>
         <div id="preboot-fallback" style="display:none;margin-top:18px;max-width:280px;text-align:center;font-family:Manrope,system-ui,sans-serif">
-          <div id="preboot-fallback-msg" style="font-size:12px;line-height:1.5;color:#57534e;margin-bottom:10px"></div>
-          <button id="preboot-reload-btn" type="button" style="height:36px;padding:0 16px;border:none;border-radius:10px;background:linear-gradient(90deg,#E85627,#F79A2E);color:#fff;font-size:12px;font-weight:700;cursor:pointer">Tải lại</button>
+          <div id="preboot-fallback-msg" style="font-size:12px;line-height:1.5;color:#5c3a31;margin-bottom:10px"></div>
+          <button id="preboot-reload-btn" type="button" style="height:36px;padding:0 16px;border:none;border-radius:10px;background:linear-gradient(90deg,#B81D24,#D4941A);color:#fff;font-size:12px;font-weight:700;cursor:pointer">Tải lại</button>
         </div>
       </div>
     </div>

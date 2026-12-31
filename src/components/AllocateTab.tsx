@@ -36,6 +36,8 @@ import {
 import { exportSingleRecordToExcel } from '../utils/excel';
 import { calculateExactAllocations } from '../utils/calculator';
 import { parseVietnameseSpokenNumber } from '../utils/voiceNumberParser';
+import { useVoiceMoneyInput } from '../hooks/useVoiceMoneyInput';
+import { AmountSuggestionBar, VoiceMoneyButton } from './MoneyAssistBar';
 import { FundIcon } from './FundIcon';
 
 export function renderStorageBadge(storageName?: string, className = '') {
@@ -120,6 +122,10 @@ export const AllocateTab: React.FC<AllocateTabProps> = ({
   const [voiceTranscript, setVoiceTranscript] = useState<string | null>(null);
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const recognitionRef = useRef<any>(null);
+  const rentVoice = useVoiceMoneyInput({
+    exampleHint: '2 triệu 500',
+    onAmount: (amt) => setHouseRentInput(formatInputNumber(amt)),
+  });
 
   // Clean up speech recognition on unmount
   useEffect(() => {
@@ -343,7 +349,7 @@ export const AllocateTab: React.FC<AllocateTabProps> = ({
       {/* Input Card */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-3.5 sm:p-6">
         <div className="flex items-center gap-2 border-b border-slate-100 pb-3 mb-3.5">
-          <div className="w-7 h-7 rounded-lg bg-[#FFF3EE] text-[#E85627] border border-[#FAD4C5] flex items-center justify-center font-bold shrink-0">
+          <div className="w-7 h-7 rounded-lg bg-brand-soft text-brand-primary border border-brand-border flex items-center justify-center font-bold shrink-0">
             <Calculator className="w-4 h-4" />
           </div>
           <h1 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight">
@@ -357,7 +363,7 @@ export const AllocateTab: React.FC<AllocateTabProps> = ({
           <div className="lg:col-span-7 space-y-2.5">
             <div>
               <label htmlFor="income-input" className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">
-                Tổng thu nhập tháng (VNĐ) <span className="text-[#E85627]">*</span>
+                Tổng thu nhập tháng (VNĐ) <span className="text-brand-primary">*</span>
               </label>
               <div className="relative">
                 <input
@@ -377,8 +383,8 @@ export const AllocateTab: React.FC<AllocateTabProps> = ({
                   placeholder={isListening ? 'Đang nghe...' : 'Nhập số tiền hoặc bấm Micro'}
                   className={`w-full pl-3.5 pr-24 py-2.5 bg-slate-50 border rounded-lg text-xl sm:text-2xl font-bold text-slate-900 font-mono-num focus:bg-white focus:outline-none transition-all shadow-inner placeholder:text-slate-400 placeholder:text-sm sm:placeholder:text-base placeholder:font-normal ${
                     isListening
-                      ? 'border-[#E85627] ring-2 ring-[#E85627]/20 bg-white'
-                      : 'border-slate-300 focus:border-[#E85627]'
+                      ? 'border-brand-primary ring-2 ring-brand-primary/20 bg-white'
+                      : 'border-slate-300 focus:border-brand-primary'
                   }`}
                 />
                 <div className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-2">
@@ -392,8 +398,8 @@ export const AllocateTab: React.FC<AllocateTabProps> = ({
                     title={isListening ? 'Bấm để dừng nghe' : 'Nhập bằng giọng nói'}
                     className={`w-9 h-9 rounded-md flex items-center justify-center transition-all cursor-pointer ${
                       isListening
-                        ? 'bg-[#E85627] text-white shadow-sm animate-pulse'
-                        : 'bg-[#FFF3EE] hover:bg-[#FFE6DB] text-[#E85627] border border-[#FAD4C5]'
+                        ? 'bg-brand-primary text-white shadow-sm animate-pulse'
+                        : 'bg-brand-soft hover:bg-brand-soft-hover text-brand-primary border border-brand-border'
                     }`}
                   >
                     {isListening ? (
@@ -407,8 +413,8 @@ export const AllocateTab: React.FC<AllocateTabProps> = ({
 
               {/* Voice Listening / Transcript Feedback */}
               {isListening && (
-                <div className="mt-1.5 text-[11px] font-medium text-[#C94218] bg-[#FFF8EB] border border-[#FDE2B8] rounded-md px-2.5 py-1 flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-[#E85627] animate-ping shrink-0" />
+                <div className="mt-1.5 text-[11px] font-medium text-brand-deep bg-[#FFF8EB] border border-[#FDE2B8] rounded-md px-2.5 py-1 flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-brand-primary animate-ping shrink-0" />
                   <span>
                     {voiceTranscript
                       ? `Đang nghe: "${voiceTranscript}"`
@@ -419,7 +425,7 @@ export const AllocateTab: React.FC<AllocateTabProps> = ({
 
               {!isListening && voiceTranscript && !voiceError && (
                 <div className="mt-1.5 text-[11px] font-medium text-slate-600 bg-slate-100/80 border border-slate-200 rounded-md px-2.5 py-1 flex items-center gap-1.5">
-                  <Mic className="w-3.5 h-3.5 shrink-0 text-[#E85627]" />
+                  <Mic className="w-3.5 h-3.5 shrink-0 text-brand-primary" />
                   <span className="truncate">
                     Đã nghe: <strong className="text-slate-800">{voiceTranscript}</strong>
                   </span>
@@ -433,9 +439,20 @@ export const AllocateTab: React.FC<AllocateTabProps> = ({
                 </div>
               )}
 
+              {/* Quick scaled amount suggestions (e.g. 4 -> 4.000, 40.000, 400.000, 4.000.000) */}
+              <AmountSuggestionBar
+                value={incomeInput}
+                maxValue={1_000_000_000}
+                onSelect={(amt) => {
+                  setIncomeInput(formatInputNumber(amt));
+                  setVoiceTranscript(null);
+                  setVoiceError(null);
+                }}
+              />
+
               {/* Number to words preview */}
               {rawIncome > 0 && (
-                <div className="mt-1.5 text-[11px] font-medium text-[#B83D16] bg-[#FFF3EE] border border-[#FAD4C5] rounded-md px-2.5 py-1">
+                <div className="mt-1.5 text-[11px] font-medium text-[#B83D16] bg-brand-soft border border-brand-border rounded-md px-2.5 py-1">
                   Bằng chữ: <strong className="font-semibold">{numberToVietnameseWords(rawIncome)}</strong>
                 </div>
               )}
@@ -461,8 +478,8 @@ export const AllocateTab: React.FC<AllocateTabProps> = ({
                   }}
                   className={`w-[64px] h-7 rounded-md text-xs font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer shrink-0 ${
                     isEditingRent
-                      ? 'bg-[#E85627] hover:bg-[#D1481C] text-white shadow-xs'
-                      : 'bg-[#FFF3EE] hover:bg-[#FFE6DB] text-[#E85627] border border-[#FAD4C5]'
+                      ? 'bg-brand-primary hover:bg-brand-primary-hover text-white shadow-xs'
+                      : 'bg-brand-soft hover:bg-brand-soft-hover text-brand-primary border border-brand-border'
                   }`}
                 >
                   {isEditingRent ? (
@@ -479,26 +496,38 @@ export const AllocateTab: React.FC<AllocateTabProps> = ({
                 </button>
               </div>
 
-              <div className="h-9 flex items-center">
+              <div className={isEditingRent ? 'space-y-1.5' : 'h-9 flex items-center'}>
                 {isEditingRent ? (
-                  <div className="relative w-full">
-                    <input
-                      type="text"
-                      inputMode="numeric"
+                  <>
+                    <div className="relative w-full">
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        value={houseRentInput}
+                        onChange={(e) => {
+                          setHouseRentInput(formatInputNumber(e.target.value));
+                          rentVoice.clearFeedback();
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleSaveRentToSettings();
+                          }
+                        }}
+                        className="w-full h-9 pl-3 pr-14 text-sm font-bold text-slate-900 bg-white border border-brand-primary rounded-md focus:outline-none focus:ring-1 focus:ring-brand-primary font-mono-num"
+                      />
+                      <div className="absolute right-1 top-1/2 -translate-y-1/2 flex items-center gap-1">
+                        <span className="text-[11px] font-semibold text-slate-400">₫</span>
+                        <VoiceMoneyButton voice={rentVoice} size="xs" />
+                      </div>
+                    </div>
+                    <AmountSuggestionBar
                       value={houseRentInput}
-                      onChange={(e) => setHouseRentInput(formatInputNumber(e.target.value))}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault();
-                          handleSaveRentToSettings();
-                        }
-                      }}
-                      className="w-full h-9 pl-3 pr-8 text-sm font-bold text-slate-900 bg-white border border-[#E85627] rounded-md focus:outline-none focus:ring-1 focus:ring-[#E85627] font-mono-num"
+                      voice={rentVoice}
+                      exampleHint="2 triệu 500"
+                      onSelect={(amt) => setHouseRentInput(formatInputNumber(amt))}
                     />
-                    <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs font-semibold text-slate-400">
-                      ₫
-                    </span>
-                  </div>
+                  </>
                 ) : (
                   <div className="text-lg font-bold text-slate-900 font-mono-num">
                     {formatCurrencyVND(rawHouseRent)}
@@ -508,7 +537,7 @@ export const AllocateTab: React.FC<AllocateTabProps> = ({
 
               <div className="mt-2 pt-2 border-t border-slate-200 flex items-center justify-between text-xs">
                 <span className="text-slate-500">Còn lại chia quỹ:</span>
-                <span className="font-bold text-[#E85627] font-mono-num">
+                <span className="font-bold text-brand-primary font-mono-num">
                   {rawIncome > rawHouseRent
                     ? formatCurrencyVND(rawIncome - rawHouseRent)
                     : '0 ₫'}
@@ -523,7 +552,7 @@ export const AllocateTab: React.FC<AllocateTabProps> = ({
                 value={customNote}
                 onChange={(e) => setCustomNote(e.target.value)}
                 placeholder="Ghi chú (tùy chọn)..."
-                className="w-full text-xs px-2.5 py-1.5 bg-white border border-slate-200 rounded-md focus:outline-none focus:border-[#E85627] placeholder:text-slate-400"
+                className="w-full text-xs px-2.5 py-1.5 bg-white border border-slate-200 rounded-md focus:outline-none focus:border-brand-primary placeholder:text-slate-400"
               />
             </div>
           </div>
@@ -546,7 +575,7 @@ export const AllocateTab: React.FC<AllocateTabProps> = ({
           <button
             type="button"
             onClick={() => handleCalculate(true)}
-            className="w-full sm:w-auto px-6 py-2.5 bg-gradient-to-r from-[#E85627] to-[#F79A2E] hover:from-[#D1481C] hover:to-[#E5881D] active:scale-[0.99] text-white rounded-lg font-bold text-sm shadow-sm transition-all flex items-center justify-center gap-2 cursor-pointer"
+            className="w-full sm:w-auto px-6 py-2.5 bg-gradient-to-r from-brand-primary to-brand-secondary hover:from-brand-primary-hover hover:to-brand-secondary-hover active:scale-[0.99] text-white rounded-lg font-bold text-sm shadow-sm transition-all flex items-center justify-center gap-2 cursor-pointer"
           >
             <Calculator className="w-4 h-4" />
             <span>Chia Quỹ Ngay</span>
@@ -587,10 +616,10 @@ export const AllocateTab: React.FC<AllocateTabProps> = ({
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {/* THẺ 1: HỖ TRỢ BỐ MẸ */}
-              <div className="bg-slate-900 border border-[#E85627]/30 rounded-xl p-3.5 sm:p-4 text-white shadow-sm flex flex-col justify-between gap-2.5">
+              <div className="bg-slate-900 border border-brand-primary/30 rounded-xl p-3.5 sm:p-4 text-white shadow-sm flex flex-col justify-between gap-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
-                    <div className="w-7 h-7 rounded-lg bg-[#E85627]/20 border border-[#E85627]/40 text-[#FF8A65] flex items-center justify-center shrink-0">
+                    <div className="w-7 h-7 rounded-lg bg-brand-primary/20 border border-brand-primary/40 text-[#FF8A65] flex items-center justify-center shrink-0">
                       <HeartHandshake className="w-4 h-4" />
                     </div>
                     <div className="min-w-0">
@@ -606,7 +635,7 @@ export const AllocateTab: React.FC<AllocateTabProps> = ({
                   <button
                     type="button"
                     onClick={() => handleCopy((parentsFund?.amount || 0).toString(), 'copy-parents')}
-                    className="bg-[#E85627] hover:bg-[#D1481C] text-white active:scale-95 px-3 py-1.5 rounded-lg text-xs font-bold shadow-xs flex items-center gap-1.5 transition-all cursor-pointer shrink-0"
+                    className="bg-brand-primary hover:bg-brand-primary-hover text-white active:scale-95 px-3 py-1.5 rounded-lg text-xs font-bold shadow-xs flex items-center gap-1.5 transition-all cursor-pointer shrink-0"
                   >
                     {copiedKey === 'copy-parents' ? (
                       <>
@@ -633,10 +662,10 @@ export const AllocateTab: React.FC<AllocateTabProps> = ({
               </div>
 
               {/* THẺ 2: TÍCH LŨY DÀI HẠN & DỰ PHÒNG */}
-              <div className="bg-slate-900 border border-[#F79A2E]/30 rounded-xl p-3.5 sm:p-4 text-white shadow-sm flex flex-col justify-between gap-2.5">
+              <div className="bg-slate-900 border border-brand-secondary/30 rounded-xl p-3.5 sm:p-4 text-white shadow-sm flex flex-col justify-between gap-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
-                    <div className="w-7 h-7 rounded-lg bg-[#F79A2E]/20 border border-[#F79A2E]/40 text-[#F79A2E] flex items-center justify-center shrink-0">
+                    <div className="w-7 h-7 rounded-lg bg-brand-secondary/20 border border-brand-secondary/40 text-brand-secondary flex items-center justify-center shrink-0">
                       <PiggyBank className="w-4 h-4" />
                     </div>
                     <div className="min-w-0">
@@ -652,7 +681,7 @@ export const AllocateTab: React.FC<AllocateTabProps> = ({
                   <button
                     type="button"
                     onClick={() => handleCopy((savingsFund?.amount || 0).toString(), 'copy-savings')}
-                    className="bg-[#F79A2E] hover:bg-[#E5881D] text-slate-950 active:scale-95 px-3 py-1.5 rounded-lg text-xs font-bold shadow-xs flex items-center gap-1.5 transition-all cursor-pointer shrink-0"
+                    className="bg-brand-secondary hover:bg-brand-secondary-hover text-slate-950 active:scale-95 px-3 py-1.5 rounded-lg text-xs font-bold shadow-xs flex items-center gap-1.5 transition-all cursor-pointer shrink-0"
                   >
                     {copiedKey === 'copy-savings' ? (
                       <>
@@ -669,7 +698,7 @@ export const AllocateTab: React.FC<AllocateTabProps> = ({
                 </div>
 
                 <div>
-                  <div className="text-2xl sm:text-3xl font-extrabold font-mono-num tracking-tight text-[#F79A2E]">
+                  <div className="text-2xl sm:text-3xl font-extrabold font-mono-num tracking-tight text-brand-secondary">
                     {formatCurrencyVND(savingsFund?.amount || 0)}
                   </div>
                   <div className="text-[11px] text-slate-300 truncate mt-0.5">
@@ -683,7 +712,7 @@ export const AllocateTab: React.FC<AllocateTabProps> = ({
           {/* TỔNG HỢP THEO NƠI LƯU TRỮ */}
           <div className="space-y-2.5">
             <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
-              <Building2 className="w-3.5 h-3.5 text-[#E85627]" />
+              <Building2 className="w-3.5 h-3.5 text-brand-primary" />
               Theo Nơi Lưu Trữ
             </h3>
 
@@ -1009,7 +1038,7 @@ export const AllocateTab: React.FC<AllocateTabProps> = ({
             <div className="p-3 sm:p-4 border-b border-slate-200 flex items-center justify-between gap-2 bg-slate-50/50">
               <div className="min-w-0">
                 <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
-                  <ReceiptText className="w-4 h-4 text-[#E85627] shrink-0" />
+                  <ReceiptText className="w-4 h-4 text-brand-primary shrink-0" />
                   <span className="truncate">Chi Tiết Phân Bổ</span>
                 </h3>
                 <p className="text-[11px] text-slate-500 truncate">
@@ -1020,7 +1049,7 @@ export const AllocateTab: React.FC<AllocateTabProps> = ({
               <button
                 type="button"
                 onClick={() => exportSingleRecordToExcel(result)}
-                className="px-2.5 py-1.5 bg-[#FFF3EE] hover:bg-[#FFE6DB] text-[#C94218] border border-[#FAD4C5] rounded-md text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer shrink-0"
+                className="px-2.5 py-1.5 bg-brand-soft hover:bg-brand-soft-hover text-brand-deep border border-brand-border rounded-md text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer shrink-0"
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>Xuất Excel</span>
@@ -1100,7 +1129,7 @@ export const AllocateTab: React.FC<AllocateTabProps> = ({
                         title="Sao chép số tiền"
                       >
                         {copiedKey === 'rent' ? (
-                          <Check className="w-3.5 h-3.5 text-[#E85627]" />
+                          <Check className="w-3.5 h-3.5 text-brand-primary" />
                         ) : (
                           <Copy className="w-3.5 h-3.5" />
                         )}
@@ -1125,11 +1154,11 @@ export const AllocateTab: React.FC<AllocateTabProps> = ({
                                 item.fundId === 'laptop'
                                   ? 'bg-[#FFF8EB] text-[#D97706]'
                                   : item.fundId === 'parents'
-                                  ? 'bg-[#FFF3EE] text-[#E85627]'
+                                  ? 'bg-brand-soft text-brand-primary'
                                   : item.fundId === 'essential'
                                   ? 'bg-amber-100 text-amber-700'
                                   : item.fundId === 'savings'
-                                  ? 'bg-orange-100 text-[#C94218]'
+                                  ? 'bg-orange-100 text-brand-deep'
                                   : item.fundId === 'incidentals'
                                   ? 'bg-sky-100 text-sky-700'
                                   : 'bg-purple-100 text-purple-700'
@@ -1160,7 +1189,7 @@ export const AllocateTab: React.FC<AllocateTabProps> = ({
                               title="Sao chép số tiền"
                             >
                               {copiedKey === item.fundId ? (
-                                <Check className="w-3.5 h-3.5 text-[#E85627]" />
+                                <Check className="w-3.5 h-3.5 text-brand-primary" />
                               ) : (
                                 <Copy className="w-3.5 h-3.5" />
                               )}
@@ -1170,7 +1199,7 @@ export const AllocateTab: React.FC<AllocateTabProps> = ({
                               onClick={() => toggleFundCompleted(item.fundId)}
                               className={`p-1 rounded transition-colors cursor-pointer ${
                                 isCompleted
-                                  ? 'text-[#E85627] hover:text-[#D1481C]'
+                                  ? 'text-brand-primary hover:text-brand-primary-hover'
                                   : 'text-slate-300 hover:text-slate-500'
                               }`}
                               title={isCompleted ? 'Đã hoàn thành' : 'Đánh dấu đã chuyển'}
@@ -1195,8 +1224,8 @@ export const AllocateTab: React.FC<AllocateTabProps> = ({
                       <div className="flex items-center gap-2">
                         <span className="text-xs uppercase tracking-tight">Tổng cộng</span>
                         {isMatch ? (
-                          <span className="inline-flex items-center gap-1 text-[10px] text-[#C94218] font-mono font-bold">
-                            <CheckCircle2 className="w-3 h-3 text-[#E85627]" />
+                          <span className="inline-flex items-center gap-1 text-[10px] text-brand-deep font-mono font-bold">
+                            <CheckCircle2 className="w-3 h-3 text-brand-primary" />
                             Khớp 100%
                           </span>
                         ) : (
@@ -1210,7 +1239,7 @@ export const AllocateTab: React.FC<AllocateTabProps> = ({
                     <td className="py-2.5 px-1.5 text-center font-mono-num text-[11px]">
                       100%
                     </td>
-                    <td className="py-2.5 px-2.5 sm:px-4 text-right font-mono-num text-sm sm:text-base text-[#E85627] whitespace-nowrap">
+                    <td className="py-2.5 px-2.5 sm:px-4 text-right font-mono-num text-sm sm:text-base text-brand-primary whitespace-nowrap">
                       {formatCurrencyVND(calculatedSum)}
                     </td>
                     <td className="py-2.5 px-2" />

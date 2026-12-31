@@ -71,6 +71,12 @@ export const DEFAULT_SETTINGS: AppSettings = {
 
 export const APP_LOGO_URL = '/assets/aistudio/logo_app_019ea5c7.png';
 export const DEFAULT_LOGIN_BG_URL = '/assets/aistudio/image_8437bb9b.png';
+export const TET_BANNER_URL = '/assets/tet2027/tet-2027-banner.jpg';
+export const TET_LOGIN_BG_URL = '/assets/tet2027/tet-2027-login-bg.jpg';
+export const TET_EMBLEM_URL = '/assets/tet2027/tet-2027-emblem.jpg';
+export const TET_CHIBI_BANNER_URL = '/assets/tet2027/tet-chibi-banner.jpg';
+export const TET_CHIBI_LOGIN_BG_URL = '/assets/tet2027/tet-chibi-login-bg.jpg';
+export const TET_CHIBI_EMBLEM_URL = '/assets/tet2027/tet-chibi-emblem.jpg';
 
 export const STORAGE_KEYS = {
   SETTINGS: 'qltc_settings_v1',
@@ -86,4 +92,7 @@ export const STORAGE_KEYS = {
   USER_DISPLAY_NAME: 'qltc_user_display_name_v1',
   MONTHLY_PRESETS: 'qltc_monthly_presets_v1',
   MONTHLY_COMPLETIONS: 'qltc_monthly_completions_v1',
+  APP_THEME: 'qltc_app_theme_v1',
+  TET_PETALS: 'qltc_tet_petals_v1',
+  TET_BANNER_DISMISSED: 'qltc_tet_banner_dismissed_v1',
 };

@@ -37,6 +37,9 @@ import { FundIcon } from './FundIcon';
 import { PinModal } from './hub/PinModal';
 import { AuthErrorKind, AuthErrorNotice } from './AuthErrorNotice';
 import { MonthlyPresetsSettings } from './MonthlyPresetsSettings';
+import { AppTheme, getThemeAssets, isTetTheme } from '../utils/theme';
+import { useVoiceMoneyInput } from '../hooks/useVoiceMoneyInput';
+import { AmountSuggestionBar, VoiceMoneyButton } from './MoneyAssistBar';
 
 interface SettingsTabProps {
   settings: AppSettings;
@@ -60,6 +63,12 @@ interface SettingsTabProps {
   onGoogleSignIn: () => Promise<void>;
   onSignOut: () => Promise<void>;
   navigationRequest?: { view: 'monthlyPresets'; nonce: number } | null;
+  appTheme?: AppTheme;
+  onChangeAppTheme?: (theme: AppTheme) => void;
+  tetPetalsEnabled?: boolean;
+  onChangeTetPetalsEnabled?: (enabled: boolean) => void;
+  tetBannerDismissed?: boolean;
+  onChangeTetBannerDismissed?: (dismissed: boolean) => void;
 }
 
 type SubView = 'root' | 'defaults' | 'security' | 'trash' | 'monthlyPresets';
@@ -108,7 +117,15 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   onGoogleSignIn,
   onSignOut,
   navigationRequest,
+  appTheme = 'tet-chibi' as AppTheme,
+  onChangeAppTheme,
+  tetPetalsEnabled = true,
+  onChangeTetPetalsEnabled,
+  tetBannerDismissed = false,
+  onChangeTetBannerDismissed,
 }) => {
+  const activeThemeAssets = getThemeAssets(appTheme);
+  const tetActive = isTetTheme(appTheme);
   const [subView, setSubView] = useState<SubView>(navigationRequest?.view || 'root');
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -129,6 +146,14 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   const [funds, setFunds] = useState<FundRule[]>(settings.funds);
   const [rentError, setRentError] = useState<string | null>(null);
   const [saveSuccess, setSaveSuccess] = useState(false);
+  const rentVoice = useVoiceMoneyInput({
+    exampleHint: '2 triệu 500',
+    onAmount: (amt) => {
+      setHouseRentInput(formatInputNumber(amt));
+      setSaveSuccess(false);
+      setRentError(null);
+    },
+  });
 
   // Sync defaults editor whenever settings change externally (e.g., from cloud sync)
   useEffect(() => {
@@ -432,7 +457,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
             <button
               type="button"
               onClick={openProfileModal}
-              className="w-full bg-white rounded-2xl border border-slate-200/80 shadow-xs p-4 flex items-center gap-3.5 hover:border-[#FAD4C5] active:scale-[0.995] transition-all cursor-pointer text-left"
+              className="w-full bg-white rounded-2xl border border-slate-200/80 shadow-xs p-4 flex items-center gap-3.5 hover:border-brand-border active:scale-[0.995] transition-all cursor-pointer text-left"
             >
               <img
                 src={resolvedAvatar}
@@ -441,10 +466,10 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                   if (!customAvatarUrl && userPhotoUrl) setAvatarLoadFailed(true);
                 }}
                 referrerPolicy="no-referrer"
-                className="w-14 h-14 rounded-full object-cover ring-2 ring-[#FAD4C5] bg-slate-100 shrink-0"
+                className="w-14 h-14 rounded-full object-cover ring-2 ring-brand-border bg-slate-100 shrink-0"
               />
               <div className="min-w-0 flex-1">
-                <div className="text-[17px] font-bold text-[#E85627] truncate leading-snug">
+                <div className="text-[17px] font-bold text-brand-primary truncate leading-snug">
                   {displayName || 'Người dùng'}
                 </div>
                 <div className="text-xs text-slate-500 mt-0.5 truncate">
@@ -456,14 +481,14 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
 
             {/* 2. Sync Banner Card */}
             {isSignedIn ? (
-              <div className="rounded-2xl p-4 bg-gradient-to-r from-[#241B17] via-[#2F211B] to-[#3B271D] text-white shadow-sm border border-[#E85627]/25 flex items-center justify-between gap-3">
+              <div className="rounded-2xl p-4 bg-gradient-to-r from-[#241B17] via-[#2F211B] to-[#3B271D] text-white shadow-sm border border-brand-primary/25 flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <div className="text-[15px] font-bold tracking-tight">Tài khoản Google</div>
                   <div className="text-xs text-amber-100/80 mt-0.5">
                     {isSyncing ? 'Đang đồng bộ...' : 'Dữ liệu tự động đồng bộ'}
                   </div>
                 </div>
-                <div className="w-10 h-10 rounded-xl bg-white/10 border border-white/15 flex items-center justify-center text-[#F79A2E] shrink-0">
+                <div className="w-10 h-10 rounded-xl bg-white/10 border border-white/15 flex items-center justify-center text-brand-secondary shrink-0">
                   {isSyncing ? (
                     <Loader2 className="w-5 h-5 animate-spin" />
                   ) : (
@@ -472,7 +497,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                 </div>
               </div>
             ) : (
-              <div className="rounded-2xl p-4 bg-gradient-to-r from-[#E85627] via-[#EF6D25] to-[#F79A2E] text-white shadow-sm flex items-center justify-between gap-3">
+              <div className="rounded-2xl p-4 bg-gradient-to-r from-brand-primary via-[#EF6D25] to-brand-secondary text-white shadow-sm flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <div className="text-[15px] font-bold tracking-tight">Đồng bộ dữ liệu</div>
                   <div className="text-xs text-white/90 mt-0.5 leading-snug">
@@ -510,21 +535,176 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
               <button
                 type="button"
                 onClick={() => navigateSubView('defaults')}
-                className="bg-white rounded-2xl border border-slate-200/80 shadow-xs px-4 py-3.5 flex items-center gap-2.5 hover:border-[#FAD4C5] active:scale-[0.985] transition-all cursor-pointer text-left"
+                className="bg-white rounded-2xl border border-slate-200/80 shadow-xs px-4 py-3.5 flex items-center gap-2.5 hover:border-brand-border active:scale-[0.985] transition-all cursor-pointer text-left"
               >
-                <Sliders className="w-5 h-5 text-[#E85627] shrink-0" />
+                <Sliders className="w-5 h-5 text-brand-primary shrink-0" />
                 <span className="text-sm font-bold text-slate-900">Mặc định</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => navigateSubView('security')}
-                className="bg-white rounded-2xl border border-slate-200/80 shadow-xs px-4 py-3.5 flex items-center gap-2.5 hover:border-[#FAD4C5] active:scale-[0.985] transition-all cursor-pointer text-left"
+                className="bg-white rounded-2xl border border-slate-200/80 shadow-xs px-4 py-3.5 flex items-center gap-2.5 hover:border-brand-border active:scale-[0.985] transition-all cursor-pointer text-left"
               >
-                <ShieldCheck className="w-5 h-5 text-[#E85627] shrink-0" />
+                <ShieldCheck className="w-5 h-5 text-brand-primary shrink-0" />
                 <span className="text-sm font-bold text-slate-900">Bảo mật</span>
               </button>
             </div>
+
+            {/* 3b. Theme Switcher Card (Tết Chibi / Tết Sơn Mài / Mặc định) */}
+            {onChangeAppTheme && (
+              <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[15px] font-bold text-slate-900">
+                    Giao diện ứng dụng
+                  </span>
+                  <span className="text-[11px] font-medium text-slate-500">
+                    {appTheme === 'tet-chibi'
+                      ? 'Tết Chibi 2027'
+                      : appTheme === 'tet2027'
+                      ? 'Tết Sơn Mài 2027'
+                      : 'Mặc định (Cam)'}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2">
+                  {(
+                    [
+                      {
+                        id: 'tet-chibi' as AppTheme,
+                        label: 'Tết Chibi',
+                        sub: 'Múa lân · Lì xì',
+                        img: '/assets/tet2027/tet-chibi-emblem.jpg',
+                        swatch: 'from-[#C4222A] to-[#E0A31A]',
+                        crop: 'object-cover',
+                      },
+                      {
+                        id: 'tet2027' as AppTheme,
+                        label: 'Sơn Mài',
+                        sub: 'Đỏ · Vàng mai',
+                        img: '/assets/tet2027/tet-2027-emblem.jpg',
+                        swatch: 'from-[#7A131A] to-[#D4941A]',
+                        crop: 'object-cover scale-[1.24]',
+                      },
+                      {
+                        id: 'classic' as AppTheme,
+                        label: 'Mặc định',
+                        sub: 'Cam hiện đại',
+                        img: APP_LOGO_URL,
+                        swatch: 'from-[#E85627] to-[#F79A2E]',
+                        crop: 'object-cover',
+                      },
+                    ]
+                  ).map((opt) => {
+                    const selected = appTheme === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          onChangeAppTheme(opt.id);
+                          showToast(`Đã chuyển sang giao diện ${opt.label}`);
+                        }}
+                        aria-pressed={selected}
+                        className={`relative rounded-xl border p-2 text-left transition-all cursor-pointer flex flex-col gap-2 active:scale-[0.98] ${
+                          selected
+                            ? 'border-brand-primary bg-brand-soft ring-1 ring-brand-primary/30'
+                            : 'border-slate-200 bg-slate-50/70 hover:bg-white hover:border-brand-border'
+                        }`}
+                      >
+                        <div className="relative h-11 w-full rounded-lg overflow-hidden bg-slate-900/5">
+                          <img
+                            src={opt.img}
+                            alt={opt.label}
+                            referrerPolicy="no-referrer"
+                            className={`w-full h-full ${opt.crop}`}
+                          />
+                          <div
+                            className={`absolute inset-x-0 bottom-0 h-1 bg-gradient-to-r ${opt.swatch}`}
+                          />
+                        </div>
+                        <div className="min-w-0">
+                          <div
+                            className={`text-xs font-bold leading-tight truncate ${
+                              selected ? 'text-brand-deep' : 'text-slate-800'
+                            }`}
+                          >
+                            {opt.label}
+                          </div>
+                          <div className="text-[10px] text-slate-500 leading-tight truncate mt-0.5">
+                            {opt.sub}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {tetActive && (
+                  <div className="pt-2 border-t border-slate-100 space-y-2.5">
+                    {onChangeTetPetalsEnabled && (
+                      <button
+                        type="button"
+                        onClick={() => onChangeTetPetalsEnabled(!tetPetalsEnabled)}
+                        className="w-full flex items-center justify-between gap-3 py-1 cursor-pointer text-left"
+                      >
+                        <div>
+                          <div className="text-xs font-semibold text-slate-800">
+                            {appTheme === 'tet-chibi'
+                              ? 'Hoa mai, đào & bao lì xì bay'
+                              : 'Cánh hoa mai & đào rơi nhẹ'}
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            Tự tắt nếu bật giảm chuyển động
+                          </div>
+                        </div>
+                        <span
+                          aria-hidden="true"
+                          className={`relative inline-flex h-6 w-11 shrink-0 rounded-full transition-colors ${
+                            tetPetalsEnabled ? 'bg-brand-primary' : 'bg-slate-200'
+                          }`}
+                        >
+                          <span
+                            className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform mt-0.5 ${
+                              tetPetalsEnabled ? 'translate-x-5' : 'translate-x-0.5'
+                            }`}
+                          />
+                        </span>
+                      </button>
+                    )}
+
+                    {onChangeTetBannerDismissed && (
+                      <button
+                        type="button"
+                        onClick={() => onChangeTetBannerDismissed(!tetBannerDismissed)}
+                        className="w-full flex items-center justify-between gap-3 py-1 cursor-pointer text-left"
+                      >
+                        <div>
+                          <div className="text-xs font-semibold text-slate-800">
+                            Thiệp đếm ngược Tết ở màn Chia Quỹ
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            Hiện ngày Âm lịch &amp; số ngày đến Mùng 1
+                          </div>
+                        </div>
+                        <span
+                          aria-hidden="true"
+                          className={`relative inline-flex h-6 w-11 shrink-0 rounded-full transition-colors ${
+                            !tetBannerDismissed ? 'bg-brand-primary' : 'bg-slate-200'
+                          }`}
+                        >
+                          <span
+                            className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform mt-0.5 ${
+                              !tetBannerDismissed ? 'translate-x-5' : 'translate-x-0.5'
+                            }`}
+                          />
+                        </span>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* 4. Grouped App Settings Card */}
             <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
@@ -624,7 +804,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
               <button
                 type="button"
                 onClick={() => navigateSubView('root')}
-                className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-800 hover:text-[#E85627] transition-colors cursor-pointer py-1"
+                className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-800 hover:text-brand-primary transition-colors cursor-pointer py-1"
               >
                 <ChevronLeft className="w-5 h-5" />
                 <span>Cài đặt quỹ mặc định</span>
@@ -647,7 +827,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
               {/* House Rent */}
               <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-3">
                 <div className="flex items-center gap-2 text-slate-900 font-bold text-sm">
-                  <ReceiptText className="w-4 h-4 text-[#E85627]" />
+                  <ReceiptText className="w-4 h-4 text-brand-primary" />
                   <span>Tiền nhà cố định</span>
                 </div>
 
@@ -669,16 +849,28 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                           setHouseRentInput(formatInputNumber(e.target.value));
                           setSaveSuccess(false);
                           setRentError(null);
+                          rentVoice.clearFeedback();
                         }}
-                        className="w-full pl-3.5 pr-9 py-2 bg-white border border-slate-300 rounded-xl text-base font-bold text-slate-900 font-mono-num focus:border-[#E85627] focus:outline-none"
+                        className="w-full pl-3.5 pr-16 py-2 bg-white border border-slate-300 rounded-xl text-base font-bold text-slate-900 font-mono-num focus:border-brand-primary focus:outline-none"
                         placeholder="2.500.000"
                       />
-                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">
-                        ₫
-                      </span>
+                      <div className="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
+                        <span className="text-xs font-bold text-slate-400">₫</span>
+                        <VoiceMoneyButton voice={rentVoice} size="sm" />
+                      </div>
                     </div>
+                    <AmountSuggestionBar
+                      value={houseRentInput}
+                      voice={rentVoice}
+                      exampleHint="2 triệu 500"
+                      onSelect={(amt) => {
+                        setHouseRentInput(formatInputNumber(amt));
+                        setSaveSuccess(false);
+                        setRentError(null);
+                      }}
+                    />
                     {rawHouseRent > 0 && (
-                      <div className="mt-1 text-[11px] text-[#E85627] font-medium">
+                      <div className="mt-1 text-[11px] text-brand-primary font-medium">
                         {numberToVietnameseWords(rawHouseRent)}
                       </div>
                     )}
@@ -706,7 +898,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                         setSaveSuccess(false);
                       }}
                       placeholder="SHB"
-                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm font-bold text-slate-900 focus:border-[#E85627] focus:outline-none"
+                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm font-bold text-slate-900 focus:border-brand-primary focus:outline-none"
                     />
                   </div>
                 </div>
@@ -716,20 +908,20 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-slate-900 font-bold text-sm">
-                    <Percent className="w-4 h-4 text-[#F79A2E]" />
+                    <Percent className="w-4 h-4 text-brand-secondary" />
                     <span>Tỷ lệ {funds.length} quỹ</span>
                   </div>
 
                   <span
                     className={`px-2.5 py-0.5 rounded-lg text-xs font-bold font-mono-num inline-flex items-center gap-1.5 ${
                       isValid100Percent
-                        ? 'bg-[#FFF3EE] text-[#C94218] border border-[#FAD4C5]'
+                        ? 'bg-brand-soft text-brand-deep border border-brand-border'
                         : 'bg-rose-100 text-rose-800 border border-rose-300'
                     }`}
                   >
                     {isValid100Percent ? (
                       <>
-                        <CheckCircle2 className="w-3.5 h-3.5 text-[#E85627]" />
+                        <CheckCircle2 className="w-3.5 h-3.5 text-brand-primary" />
                         <span>Tổng 100%</span>
                       </>
                     ) : (
@@ -765,11 +957,11 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                             fund.id === 'laptop'
                               ? 'bg-[#FFF8EB] text-[#D97706]'
                               : fund.id === 'parents'
-                              ? 'bg-[#FFF3EE] text-[#E85627]'
+                              ? 'bg-brand-soft text-brand-primary'
                               : fund.id === 'essential'
                               ? 'bg-amber-100 text-amber-700'
                               : fund.id === 'savings'
-                              ? 'bg-orange-100 text-[#C94218]'
+                              ? 'bg-orange-100 text-brand-deep'
                               : fund.id === 'incidentals'
                               ? 'bg-sky-100 text-sky-700'
                               : 'bg-purple-100 text-purple-700'
@@ -789,7 +981,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                           value={fund.storageLocation || ''}
                           onChange={(e) => handleStorageLocationChange(fund.id, e.target.value)}
                           placeholder="Nơi lưu trữ"
-                          className="flex-1 min-w-0 px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-800 focus:border-[#E85627] focus:outline-none"
+                          className="flex-1 min-w-0 px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-800 focus:border-brand-primary focus:outline-none"
                         />
                         <div className="relative w-20 shrink-0">
                           <input
@@ -797,7 +989,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                             inputMode="numeric"
                             value={fund.percentage}
                             onChange={(e) => handlePercentageChange(fund.id, e.target.value)}
-                            className="w-full pl-2 pr-6 py-1.5 bg-white border border-slate-200 rounded-lg text-right font-bold text-slate-900 font-mono-num text-xs focus:border-[#E85627] focus:outline-none"
+                            className="w-full pl-2 pr-6 py-1.5 bg-white border border-slate-200 rounded-lg text-right font-bold text-slate-900 font-mono-num text-xs focus:border-brand-primary focus:outline-none"
                           />
                           <span className="absolute right-2 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">
                             %
@@ -809,8 +1001,8 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                 </div>
 
                 {saveSuccess && (
-                  <div className="p-3 bg-[#FFF3EE] border border-[#FAD4C5] rounded-xl text-[#C94218] text-xs flex items-center gap-2 font-semibold">
-                    <CheckCircle2 className="w-4 h-4 text-[#E85627] shrink-0" />
+                  <div className="p-3 bg-brand-soft border border-brand-border rounded-xl text-brand-deep text-xs flex items-center gap-2 font-semibold">
+                    <CheckCircle2 className="w-4 h-4 text-brand-primary shrink-0" />
                     <span>Đã lưu cài đặt mặc định.</span>
                   </div>
                 )}
@@ -821,7 +1013,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                 disabled={!isValid100Percent}
                 className={`w-full h-11 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition-all ${
                   isValid100Percent
-                    ? 'bg-gradient-to-r from-[#E85627] to-[#F79A2E] text-white cursor-pointer shadow-xs'
+                    ? 'bg-gradient-to-r from-brand-primary to-brand-secondary text-white cursor-pointer shadow-xs'
                     : 'bg-slate-200 text-slate-400 cursor-not-allowed'
                 }`}
               >
@@ -845,7 +1037,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
             <button
               type="button"
               onClick={() => navigateSubView('root')}
-              className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-800 hover:text-[#E85627] transition-colors cursor-pointer py-1"
+              className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-800 hover:text-brand-primary transition-colors cursor-pointer py-1"
             >
               <ChevronLeft className="w-5 h-5" />
               <span>Bảo mật</span>
@@ -853,7 +1045,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
 
             <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-4 space-y-4">
               <div className="flex items-start gap-3">
-                <div className="w-10 h-10 rounded-xl bg-[#FFF3EE] text-[#E85627] flex items-center justify-center shrink-0">
+                <div className="w-10 h-10 rounded-xl bg-brand-soft text-brand-primary flex items-center justify-center shrink-0">
                   <Lock className="w-5 h-5" />
                 </div>
                 <div className="min-w-0 flex-1">
@@ -890,7 +1082,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                   <button
                     type="button"
                     onClick={() => setPinDialog('set')}
-                    className="w-full h-11 rounded-xl bg-gradient-to-r from-[#E85627] to-[#F79A2E] text-white text-sm font-bold cursor-pointer"
+                    className="w-full h-11 rounded-xl bg-gradient-to-r from-brand-primary to-brand-secondary text-white text-sm font-bold cursor-pointer"
                   >
                     Đặt mã PIN 4 số
                   </button>
@@ -927,7 +1119,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
               <button
                 type="button"
                 onClick={() => navigateSubView('root')}
-                className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-800 hover:text-[#E85627] transition-colors cursor-pointer py-1"
+                className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-800 hover:text-brand-primary transition-colors cursor-pointer py-1"
               >
                 <ChevronLeft className="w-5 h-5" />
                 <span>Thùng rác 30 ngày ({trashItems.length})</span>
@@ -972,7 +1164,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                         <button
                           type="button"
                           onClick={() => restoreTrashItem(item.kind, item.id)}
-                          className="px-2.5 py-1.5 bg-[#FFF3EE] text-[#E85627] rounded-lg font-bold text-xs cursor-pointer"
+                          className="px-2.5 py-1.5 bg-brand-soft text-brand-primary rounded-lg font-bold text-xs cursor-pointer"
                         >
                           Khôi phục
                         </button>
@@ -1071,9 +1263,9 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                         src={draftAvatar || (userPhotoUrl && !avatarLoadFailed ? userPhotoUrl : APP_LOGO_URL)}
                         alt="Ảnh đại diện"
                         referrerPolicy="no-referrer"
-                        className="w-20 h-20 rounded-full object-cover ring-2 ring-[#FAD4C5] bg-slate-100"
+                        className="w-20 h-20 rounded-full object-cover ring-2 ring-brand-border bg-slate-100"
                       />
-                      <span className="absolute bottom-0 right-0 w-7 h-7 rounded-full bg-[#E85627] text-white flex items-center justify-center ring-2 ring-white shadow-xs">
+                      <span className="absolute bottom-0 right-0 w-7 h-7 rounded-full bg-brand-primary text-white flex items-center justify-center ring-2 ring-white shadow-xs">
                         {isProcessingAvatar ? (
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
                         ) : (
@@ -1110,7 +1302,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                         setProfileError(null);
                       }}
                       placeholder="Nhập tên của bạn..."
-                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-900 focus:bg-white focus:border-[#E85627] focus:outline-none"
+                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-900 focus:bg-white focus:border-brand-primary focus:outline-none"
                     />
                   </div>
 
@@ -1123,7 +1315,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                   <button
                     type="submit"
                     disabled={isProcessingAvatar}
-                    className="w-full h-11 rounded-xl bg-gradient-to-r from-[#E85627] to-[#F79A2E] text-white text-sm font-bold cursor-pointer disabled:opacity-60"
+                    className="w-full h-11 rounded-xl bg-gradient-to-r from-brand-primary to-brand-secondary text-white text-sm font-bold cursor-pointer disabled:opacity-60"
                   >
                     Lưu thay đổi
                   </button>
@@ -1152,7 +1344,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                       onClick={() => setDraftBrandMode('logo')}
                       className={`p-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-all ${
                         draftBrandMode === 'logo'
-                          ? 'bg-[#FFF3EE] border-[#E85627] text-[#C94218]'
+                          ? 'bg-brand-soft border-brand-primary text-brand-deep'
                           : 'bg-slate-50 border-slate-200 text-slate-600'
                       }`}
                     >
@@ -1169,7 +1361,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                       onClick={() => setDraftBrandMode('emoji')}
                       className={`p-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-all ${
                         draftBrandMode === 'emoji'
-                          ? 'bg-[#FFF3EE] border-[#E85627] text-[#C94218]'
+                          ? 'bg-brand-soft border-brand-primary text-brand-deep'
                           : 'bg-slate-50 border-slate-200 text-slate-600'
                       }`}
                     >
@@ -1189,7 +1381,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                         value={draftBrandEmoji}
                         onChange={(e) => setDraftBrandEmoji(e.target.value)}
                         placeholder="💰"
-                        className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-base text-center font-semibold focus:bg-white focus:border-[#E85627] focus:outline-none"
+                        className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-base text-center font-semibold focus:bg-white focus:border-brand-primary focus:outline-none"
                       />
                     </div>
                   )}
@@ -1204,13 +1396,13 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                       value={draftBrandName}
                       onChange={(e) => setDraftBrandName(e.target.value)}
                       placeholder="Hũ Tài Chính"
-                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-900 focus:bg-white focus:border-[#E85627] focus:outline-none"
+                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-900 focus:bg-white focus:border-brand-primary focus:outline-none"
                     />
                   </div>
 
                   <button
                     type="submit"
-                    className="w-full h-11 rounded-xl bg-gradient-to-r from-[#E85627] to-[#F79A2E] text-white text-sm font-bold cursor-pointer"
+                    className="w-full h-11 rounded-xl bg-gradient-to-r from-brand-primary to-brand-secondary text-white text-sm font-bold cursor-pointer"
                   >
                     Áp dụng
                   </button>
@@ -1239,11 +1431,20 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
 
                   <div className="w-32 aspect-[390/844] mx-auto rounded-2xl overflow-hidden bg-slate-900 border border-slate-200 relative shadow-inner">
                     <img
-                      src={loginBgUrl || DEFAULT_LOGIN_BG_URL}
+                      src={loginBgUrl || activeThemeAssets.loginBgUrl || DEFAULT_LOGIN_BG_URL}
                       alt="Xem trước ảnh nền"
-                      className="w-full h-full object-cover object-center"
+                      referrerPolicy="no-referrer"
+                      className={`w-full h-full object-cover ${
+                        appTheme === 'tet-chibi' && !loginBgUrl ? 'object-top' : 'object-center'
+                      }`}
                     />
-                    <div className="absolute inset-x-0 bottom-0 h-[68%] rounded-tl-[20px] bg-gradient-to-b from-[#6e6b69]/70 via-[#3a3837]/82 to-[#141415]/95 border-t border-white/20 pointer-events-none" />
+                    <div
+                      className={`absolute inset-x-0 bottom-0 h-[55%] rounded-tl-[20px] pointer-events-none ${
+                        tetActive
+                          ? 'bg-gradient-to-b from-[#6C1218]/78 via-[#44090E]/88 to-[#1F0406]/96 border-t border-[#F5CC65]/35'
+                          : 'bg-gradient-to-b from-[#6e6b69]/70 via-[#3a3837]/82 to-[#141415]/95 border-t border-white/20'
+                      }`}
+                    />
                   </div>
 
                   {bgError && (
@@ -1257,7 +1458,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                       type="button"
                       onClick={() => bgInputRef.current?.click()}
                       disabled={isProcessingBg}
-                      className="w-full h-11 rounded-xl bg-gradient-to-r from-[#E85627] to-[#F79A2E] text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                      className="w-full h-11 rounded-xl bg-gradient-to-r from-brand-primary to-brand-secondary text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
                     >
                       {isProcessingBg ? (
                         <>
@@ -1346,7 +1547,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                     <button
                       type="button"
                       onClick={confirmResetDefaults}
-                      className="h-11 rounded-xl bg-[#E85627] hover:bg-[#D1481C] text-white text-sm font-bold cursor-pointer"
+                      className="h-11 rounded-xl bg-brand-primary hover:bg-brand-primary-hover text-white text-sm font-bold cursor-pointer"
                     >
                       Khôi phục
                     </button>

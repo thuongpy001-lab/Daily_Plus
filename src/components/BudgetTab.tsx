@@ -38,6 +38,8 @@ import {
   upsertLarkExpense,
 } from '../utils/larkClient';
 import { DateTimePickerField } from './DateTimePickerField';
+import { useVoiceMoneyInput } from '../hooks/useVoiceMoneyInput';
+import { AmountSuggestionBar, VoiceMoneyButton } from './MoneyAssistBar';
 
 interface BudgetTabProps {
   externalTickets?: BudgetSession[];
@@ -139,6 +141,27 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
   const [entryDraftImage, setEntryDraftImage] = useState<string | null>(null);
   const [entryError, setEntryError] = useState<string | null>(null);
   const entryAmountRef = useRef<HTMLInputElement | null>(null);
+  const budgetVoice = useVoiceMoneyInput({
+    exampleHint: '5 triệu',
+    onAmount: (amt) => {
+      setBudgetInput(formatInputNumber(amt));
+      if (modalError) setModalError(null);
+    },
+  });
+  const entryVoice = useVoiceMoneyInput({
+    exampleHint: '150 nghìn',
+    onAmount: (amt) => {
+      setEntryAmountInput(formatInputNumber(amt));
+      if (entryError) setEntryError(null);
+    },
+  });
+  const editEntryVoice = useVoiceMoneyInput({
+    exampleHint: '150 nghìn',
+    onAmount: (amt) => {
+      setEditEntryAmount(formatInputNumber(amt));
+      if (editEntryError) setEditEntryError(null);
+    },
+  });
 
   // Per-entry photo capture / upload / preview lightbox state
   const entryCameraInputRef = useRef<HTMLInputElement | null>(null);
@@ -889,7 +912,7 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
             <button
               type="button"
               onClick={openCreateModal}
-              className="h-11 px-4 bg-gradient-to-r from-[#E85627] to-[#F79A2E] hover:from-[#D1481C] hover:to-[#E5881D] active:scale-[0.98] text-white rounded-xl text-sm font-bold flex items-center gap-1.5 shadow-sm transition-all cursor-pointer whitespace-nowrap shrink-0"
+              className="h-11 px-4 bg-gradient-to-r from-brand-primary to-brand-secondary hover:from-brand-primary-hover hover:to-brand-secondary-hover active:scale-[0.98] text-white rounded-xl text-sm font-bold flex items-center gap-1.5 shadow-sm transition-all cursor-pointer whitespace-nowrap shrink-0"
             >
               <Plus className="w-4 h-4 shrink-0" />
               <span>Tạo phiếu</span>
@@ -903,7 +926,7 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
               onClick={() => setActiveFilterPopup('month')}
               className={`h-10 px-3 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                 filterMonth !== 'all'
-                  ? 'bg-[#FFF3EE] border-[#FAD4C5] text-[#C94218]'
+                  ? 'bg-brand-soft border-brand-border text-brand-deep'
                   : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
               }`}
             >
@@ -916,7 +939,7 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
               onClick={openDateRangePopup}
               className={`h-10 px-3 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                 hasDateRangeFilter
-                  ? 'bg-[#FFF3EE] border-[#FAD4C5] text-[#C94218]'
+                  ? 'bg-brand-soft border-brand-border text-brand-deep'
                   : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
               }`}
             >
@@ -933,7 +956,7 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
                   setFilterFromDate('');
                   setFilterToDate('');
                 }}
-                className="h-10 px-3 text-xs font-semibold text-[#E85627] bg-[#FFF3EE] hover:bg-[#FFE6DB] rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                className="h-10 px-3 text-xs font-semibold text-brand-primary bg-brand-soft hover:bg-brand-soft-hover rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 Bỏ lọc
               </button>
@@ -987,7 +1010,7 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
                       type="button"
                       onClick={handleSyncAllToLark}
                       disabled={larkBusy}
-                      className="h-8 px-2.5 rounded-lg bg-[#E85627] hover:bg-[#D1481C] text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                      className="h-8 px-2.5 rounded-lg bg-brand-primary hover:bg-brand-primary-hover text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50 whitespace-nowrap"
                     >
                       <RefreshCw className={`w-3 h-3 ${larkBusy ? 'animate-spin' : ''}`} />
                       <span>Đồng bộ</span>
@@ -1014,7 +1037,7 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
               <button
                 type="button"
                 onClick={openCreateModal}
-                className="h-10 px-4 bg-[#FFF3EE] hover:bg-[#FFE6DB] text-[#C94218] border border-[#FAD4C5] rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                className="h-10 px-4 bg-brand-soft hover:bg-brand-soft-hover text-brand-deep border border-brand-border rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>Tạo phiếu</span>
@@ -1048,7 +1071,7 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
                         handleOpenTicket(ticket.id);
                       }
                     }}
-                    className="bg-white rounded-2xl border border-slate-200 hover:border-[#FAD4C5] active:scale-[0.995] transition-all p-3.5 sm:p-4 cursor-pointer select-none shadow-2xs flex flex-col justify-between"
+                    className="bg-white rounded-2xl border border-slate-200 hover:border-brand-border active:scale-[0.995] transition-all p-3.5 sm:p-4 cursor-pointer select-none shadow-2xs flex flex-col justify-between"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0 flex-1">
@@ -1071,7 +1094,7 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
                           }}
                           aria-label={`Thêm ảnh cho ${getTicketDisplayName(ticket)}`}
                           title="Chụp hoặc tải ảnh"
-                          className="w-10 h-10 rounded-xl flex items-center justify-center text-slate-500 hover:text-[#E85627] hover:bg-[#FFF3EE] transition-colors cursor-pointer"
+                          className="w-10 h-10 rounded-xl flex items-center justify-center text-slate-500 hover:text-brand-primary hover:bg-brand-soft transition-colors cursor-pointer"
                         >
                           <Camera className="w-4 h-4" />
                         </button>
@@ -1121,7 +1144,7 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
                             }
                           >
                             <div className="text-[11px] text-slate-500 shrink-0">Đã chi</div>
-                            <div className="text-xs sm:text-sm font-bold text-[#E85627] font-mono-num tabular-nums truncate sm:mt-0.5">
+                            <div className="text-xs sm:text-sm font-bold text-brand-primary font-mono-num tabular-nums truncate sm:mt-0.5">
                               {formatExactCurrencyVND(tSpent)}
                             </div>
                           </div>
@@ -1154,7 +1177,7 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
                             <div
                               style={{ width: `${tProgress}%` }}
                               className={`h-full rounded-full ${
-                                tOver ? 'bg-rose-500' : 'bg-gradient-to-r from-[#E85627] to-[#F79A2E]'
+                                tOver ? 'bg-rose-500' : 'bg-gradient-to-r from-brand-primary to-brand-secondary'
                               }`}
                             />
                           </div>
@@ -1222,7 +1245,7 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
                 disabled={isProcessingPhoto}
                 aria-label="Chụp hoặc tải ảnh"
                 title="Chụp hoặc tải ảnh"
-                className="w-10 h-10 bg-white border border-slate-200 hover:bg-[#FFF3EE] hover:border-[#FAD4C5] text-[#E85627] rounded-xl flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50"
+                className="w-10 h-10 bg-white border border-slate-200 hover:bg-brand-soft hover:border-brand-border text-brand-primary rounded-xl flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50"
               >
                 <Camera className="w-4 h-4" />
               </button>
@@ -1233,7 +1256,7 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
                 title="Sửa phiếu"
                 className="w-10 h-10 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-xl flex items-center justify-center transition-colors cursor-pointer"
               >
-                <Edit3 className="w-4 h-4 text-[#E85627]" />
+                <Edit3 className="w-4 h-4 text-brand-primary" />
               </button>
               <button
                 type="button"
@@ -1266,7 +1289,7 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
 
             <div
               className={`text-2xl sm:text-3xl font-extrabold font-mono-num tabular-nums tracking-tight mt-1 ${
-                isOverBudget ? 'text-rose-700' : 'text-[#F79A2E]'
+                isOverBudget ? 'text-rose-700' : 'text-brand-secondary'
               }`}
             >
               {formatSignedExactVND(remainingAmount)}
@@ -1300,7 +1323,7 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
                 <div
                   style={{ width: `${progressRatio}%` }}
                   className={`h-full rounded-full transition-all duration-200 ${
-                    isOverBudget ? 'bg-rose-600' : 'bg-gradient-to-r from-[#E85627] to-[#F79A2E]'
+                    isOverBudget ? 'bg-rose-600' : 'bg-gradient-to-r from-brand-primary to-brand-secondary'
                   }`}
                 />
               </div>
@@ -1331,7 +1354,7 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
                 onClick={() => openPhotoSheet(selectedTicket.id)}
                 disabled={isProcessingPhoto}
                 aria-label="Thêm ảnh"
-                className="w-14 h-14 rounded-xl border border-dashed border-slate-300 bg-white hover:border-[#E85627] hover:text-[#E85627] text-slate-400 flex items-center justify-center shrink-0 cursor-pointer transition-colors disabled:opacity-50"
+                className="w-14 h-14 rounded-xl border border-dashed border-slate-300 bg-white hover:border-brand-primary hover:text-brand-primary text-slate-400 flex items-center justify-center shrink-0 cursor-pointer transition-colors disabled:opacity-50"
               >
                 <Plus className="w-5 h-5" />
               </button>
@@ -1420,7 +1443,7 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
                             disabled={isProcessingEntryPhoto}
                             aria-label={`Chụp ảnh cho ${formatExactCurrencyVND(entry.amount)}`}
                             title="Chụp ảnh khoản chi"
-                            className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-400 hover:text-[#E85627] hover:bg-[#FFF3EE] transition-colors cursor-pointer disabled:opacity-50"
+                            className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-400 hover:text-brand-primary hover:bg-brand-soft transition-colors cursor-pointer disabled:opacity-50"
                           >
                             <Camera className="w-4 h-4" />
                           </button>
@@ -1430,7 +1453,7 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
                           onClick={() => openEditEntryModal(entry)}
                           aria-label={`Sửa ${formatExactCurrencyVND(entry.amount)}`}
                           title="Sửa khoản chi"
-                          className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-400 hover:text-[#E85627] hover:bg-[#FFF3EE] active:bg-[#FFE6DB] transition-colors cursor-pointer"
+                          className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-400 hover:text-brand-primary hover:bg-brand-soft active:bg-brand-soft-hover transition-colors cursor-pointer"
                         >
                           <Edit3 className="w-4 h-4" />
                         </button>
@@ -1457,12 +1480,12 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
               className="p-3.5 sm:p-4 border-t border-slate-200 bg-slate-50/70 space-y-2.5"
             >
               <div className="grid grid-cols-12 gap-2 items-end">
-                <div className="col-span-4 sm:col-span-3">
+                <div className="col-span-5 sm:col-span-4">
                   <label
                     htmlFor="entry-amount-input"
                     className="block text-xs font-semibold text-slate-700 mb-1"
                   >
-                    Số tiền <span className="text-[#E85627]">*</span>
+                    Số tiền <span className="text-brand-primary">*</span>
                   </label>
                   <div className="relative">
                     <input
@@ -1475,17 +1498,18 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
                       onChange={(e) => {
                         setEntryAmountInput(formatInputNumber(e.target.value));
                         if (entryError) setEntryError(null);
+                        entryVoice.clearFeedback();
                       }}
                       placeholder="0"
-                      className="w-full h-11 pl-3 pr-7 text-sm font-bold text-slate-900 bg-white border border-slate-300 rounded-xl focus:border-[#E85627] focus:outline-none font-mono-num tabular-nums placeholder:font-normal placeholder:text-slate-400"
+                      className="w-full h-11 pl-3 pr-10 text-sm font-bold text-slate-900 bg-white border border-slate-300 rounded-xl focus:border-brand-primary focus:outline-none font-mono-num tabular-nums placeholder:font-normal placeholder:text-slate-400"
                     />
-                    <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs font-semibold text-slate-400 select-none">
-                      ₫
-                    </span>
+                    <div className="absolute right-1.5 top-1/2 -translate-y-1/2">
+                      <VoiceMoneyButton voice={entryVoice} size="xs" />
+                    </div>
                   </div>
                 </div>
 
-                <div className="col-span-6 sm:col-span-5">
+                <div className="col-span-5 sm:col-span-4">
                   <label
                     htmlFor="entry-detail-input"
                     className="block text-xs font-semibold text-slate-700 mb-1"
@@ -1498,7 +1522,7 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
                     value={entryDetailInput}
                     onChange={(e) => setEntryDetailInput(e.target.value)}
                     placeholder="Chi tiết..."
-                    className="w-full h-11 px-3 text-sm bg-white border border-slate-300 rounded-xl focus:border-[#E85627] focus:outline-none placeholder:text-slate-400"
+                    className="w-full h-11 px-3 text-sm bg-white border border-slate-300 rounded-xl focus:border-brand-primary focus:outline-none placeholder:text-slate-400"
                   />
                 </div>
 
@@ -1512,7 +1536,7 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
                       onClick={() => setEntryPreview({ mode: 'draft' })}
                       aria-label="Xem ảnh khoản chi hoặc chụp lại"
                       title="Xem ảnh / chụp lại"
-                      className="w-full h-11 rounded-xl overflow-hidden border-2 border-[#E85627] bg-slate-100 cursor-pointer hover:opacity-90 active:scale-95 transition-all block"
+                      className="w-full h-11 rounded-xl overflow-hidden border-2 border-brand-primary bg-slate-100 cursor-pointer hover:opacity-90 active:scale-95 transition-all block"
                     >
                       <img
                         src={entryDraftImage}
@@ -1528,11 +1552,24 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
                       disabled={isProcessingEntryPhoto}
                       aria-label="Chụp ảnh khoản chi"
                       title="Chụp ảnh"
-                      className="w-full h-11 rounded-xl border border-dashed border-slate-300 bg-white hover:border-[#E85627] hover:bg-[#FFF3EE] hover:text-[#E85627] text-slate-500 flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50"
+                      className="w-full h-11 rounded-xl border border-dashed border-slate-300 bg-white hover:border-brand-primary hover:bg-brand-soft hover:text-brand-primary text-slate-500 flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50"
                     >
                       <Camera className="w-4 h-4 shrink-0" />
                     </button>
                   )}
+                </div>
+
+                <div className="col-span-12 -mt-1 empty:hidden">
+                  <AmountSuggestionBar
+                    value={entryAmountInput}
+                    voice={entryVoice}
+                    exampleHint="150 nghìn"
+                    className="mt-0"
+                    onSelect={(amt) => {
+                      setEntryAmountInput(formatInputNumber(amt));
+                      if (entryError) setEntryError(null);
+                    }}
+                  />
                 </div>
 
                 <div className="col-span-12 sm:col-span-3 flex items-center gap-2">
@@ -1548,7 +1585,7 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
                   </button>
                   <button
                     type="submit"
-                    className="flex-1 h-11 px-4 bg-[#E85627] hover:bg-[#D1481C] active:scale-[0.99] text-white rounded-xl font-bold text-sm flex items-center justify-center gap-1.5 shadow-xs transition-all cursor-pointer whitespace-nowrap"
+                    className="flex-1 h-11 px-4 bg-brand-primary hover:bg-brand-primary-hover active:scale-[0.99] text-white rounded-xl font-bold text-sm flex items-center justify-center gap-1.5 shadow-xs transition-all cursor-pointer whitespace-nowrap"
                   >
                     <Plus className="w-4 h-4 shrink-0" />
                     <span>Thêm</span>
@@ -1604,7 +1641,7 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
                     htmlFor="modal-budget-amount"
                     className="block text-xs font-semibold text-slate-700 mb-1"
                   >
-                    Số tiền <span className="text-[#E85627]">*</span>
+                    Số tiền <span className="text-brand-primary">*</span>
                   </label>
                   <div className="relative">
                     <input
@@ -1616,14 +1653,27 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
                       onChange={(e) => {
                         setBudgetInput(formatInputNumber(e.target.value));
                         if (modalError) setModalError(null);
+                        budgetVoice.clearFeedback();
                       }}
                       placeholder="Nhập số tiền..."
-                      className="w-full h-12 pl-3.5 pr-12 text-lg font-bold text-slate-900 bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:border-[#E85627] focus:outline-none font-mono-num tabular-nums placeholder:font-normal placeholder:text-sm placeholder:text-slate-400"
+                      className="w-full h-12 pl-3.5 pr-20 text-lg font-bold text-slate-900 bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:border-brand-primary focus:outline-none font-mono-num tabular-nums placeholder:font-normal placeholder:text-sm placeholder:text-slate-400"
                     />
-                    <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400 select-none">
-                      VNĐ
-                    </span>
+                    <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
+                      <span className="text-[11px] font-bold text-slate-400 select-none">
+                        VNĐ
+                      </span>
+                      <VoiceMoneyButton voice={budgetVoice} size="sm" />
+                    </div>
                   </div>
+                  <AmountSuggestionBar
+                    value={budgetInput}
+                    voice={budgetVoice}
+                    exampleHint="5 triệu"
+                    onSelect={(amt) => {
+                      setBudgetInput(formatInputNumber(amt));
+                      if (modalError) setModalError(null);
+                    }}
+                  />
                 </div>
 
                 <div>
@@ -1639,7 +1689,7 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
                     value={titleInput}
                     onChange={(e) => setTitleInput(e.target.value)}
                     placeholder="Nhập tên phiếu..."
-                    className="w-full h-11 px-3.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:border-[#E85627] focus:outline-none placeholder:text-slate-400"
+                    className="w-full h-11 px-3.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:border-brand-primary focus:outline-none placeholder:text-slate-400"
                   />
                 </div>
 
@@ -1669,7 +1719,7 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
                   </button>
                   <button
                     type="submit"
-                    className="flex-1 h-11 bg-gradient-to-r from-[#E85627] to-[#F79A2E] hover:from-[#D1481C] hover:to-[#E5881D] text-white rounded-xl text-sm font-bold shadow-xs transition-all cursor-pointer"
+                    className="flex-1 h-11 bg-gradient-to-r from-brand-primary to-brand-secondary hover:from-brand-primary-hover hover:to-brand-secondary-hover text-white rounded-xl text-sm font-bold shadow-xs transition-all cursor-pointer"
                   >
                     {editingTicketId ? 'Lưu' : 'Tạo phiếu'}
                   </button>
@@ -1715,7 +1765,7 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
                     htmlFor="edit-entry-amount"
                     className="block text-xs font-semibold text-slate-700 mb-1"
                   >
-                    Số tiền <span className="text-[#E85627]">*</span>
+                    Số tiền <span className="text-brand-primary">*</span>
                   </label>
                   <div className="relative">
                     <input
@@ -1727,14 +1777,27 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
                       onChange={(e) => {
                         setEditEntryAmount(formatInputNumber(e.target.value));
                         if (editEntryError) setEditEntryError(null);
+                        editEntryVoice.clearFeedback();
                       }}
                       placeholder="0"
-                      className="w-full h-11 pl-3.5 pr-9 text-base font-bold text-slate-900 bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:border-[#E85627] focus:outline-none font-mono-num tabular-nums"
+                      className="w-full h-11 pl-3.5 pr-16 text-base font-bold text-slate-900 bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:border-brand-primary focus:outline-none font-mono-num tabular-nums"
                     />
-                    <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-slate-400 select-none">
-                      ₫
-                    </span>
+                    <div className="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
+                      <span className="text-xs font-semibold text-slate-400 select-none">
+                        ₫
+                      </span>
+                      <VoiceMoneyButton voice={editEntryVoice} size="sm" />
+                    </div>
                   </div>
+                  <AmountSuggestionBar
+                    value={editEntryAmount}
+                    voice={editEntryVoice}
+                    exampleHint="150 nghìn"
+                    onSelect={(amt) => {
+                      setEditEntryAmount(formatInputNumber(amt));
+                      if (editEntryError) setEditEntryError(null);
+                    }}
+                  />
                 </div>
 
                 <div>
@@ -1750,7 +1813,7 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
                     value={editEntryDetail}
                     onChange={(e) => setEditEntryDetail(e.target.value)}
                     placeholder="Chi tiết..."
-                    className="w-full h-11 px-3.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:border-[#E85627] focus:outline-none placeholder:text-slate-400"
+                    className="w-full h-11 px-3.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:border-brand-primary focus:outline-none placeholder:text-slate-400"
                   />
                 </div>
 
@@ -1791,7 +1854,7 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
                             })
                           }
                           disabled={isProcessingEntryPhoto}
-                          className="flex-1 h-10 px-3 rounded-xl bg-[#FFF3EE] border border-[#FAD4C5] text-[#C94218] text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                          className="flex-1 h-10 px-3 rounded-xl bg-brand-soft border border-brand-border text-brand-deep text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                         >
                           <Camera className="w-3.5 h-3.5" />
                           <span>{editingEntry.image ? 'Chụp lại' : 'Chụp ảnh'}</span>
@@ -1833,7 +1896,7 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
                   </button>
                   <button
                     type="submit"
-                    className="flex-1 h-11 bg-[#E85627] hover:bg-[#D1481C] text-white rounded-xl text-sm font-bold cursor-pointer"
+                    className="flex-1 h-11 bg-brand-primary hover:bg-brand-primary-hover text-white rounded-xl text-sm font-bold cursor-pointer"
                   >
                     Lưu
                   </button>
@@ -1876,9 +1939,9 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
               <button
                 type="button"
                 onClick={triggerCameraCapture}
-                className="w-full h-12 px-4 bg-[#FFF3EE] hover:bg-[#FFE6DB] border border-[#FAD4C5] text-[#C94218] rounded-xl text-sm font-bold flex items-center gap-3 transition-colors cursor-pointer"
+                className="w-full h-12 px-4 bg-brand-soft hover:bg-brand-soft-hover border border-brand-border text-brand-deep rounded-xl text-sm font-bold flex items-center gap-3 transition-colors cursor-pointer"
               >
-                <Camera className="w-5 h-5 text-[#E85627] shrink-0" />
+                <Camera className="w-5 h-5 text-brand-primary shrink-0" />
                 <span>Chụp ảnh</span>
               </button>
 
@@ -2069,12 +2132,12 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
                     }}
                     className={`w-full h-11 px-3.5 rounded-xl border text-xs font-bold flex items-center justify-between transition-colors cursor-pointer ${
                       filterMonth === 'all'
-                        ? 'bg-[#FFF3EE] border-[#E85627] text-[#C94218]'
+                        ? 'bg-brand-soft border-brand-primary text-brand-deep'
                         : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
                     }`}
                   >
                     <span>Tất cả tháng</span>
-                    {filterMonth === 'all' && <Check className="w-4 h-4 text-[#E85627]" />}
+                    {filterMonth === 'all' && <Check className="w-4 h-4 text-brand-primary" />}
                   </button>
 
                   <div className="grid grid-cols-3 gap-2">
@@ -2092,7 +2155,7 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
                           }}
                           className={`h-11 rounded-xl border text-xs font-bold flex items-center justify-center transition-colors cursor-pointer ${
                             selected
-                              ? 'bg-gradient-to-r from-[#E85627] to-[#F79A2E] border-[#E85627] text-white shadow-xs'
+                              ? 'bg-gradient-to-r from-brand-primary to-brand-secondary border-brand-primary text-white shadow-xs'
                               : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50 active:bg-slate-100'
                           }`}
                         >
@@ -2149,7 +2212,7 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
                     </button>
                     <button
                       type="submit"
-                      className="flex-1 h-11 bg-gradient-to-r from-[#E85627] to-[#F79A2E] hover:from-[#D1481C] hover:to-[#E5881D] text-white rounded-xl text-sm font-bold shadow-xs transition-all cursor-pointer"
+                      className="flex-1 h-11 bg-gradient-to-r from-brand-primary to-brand-secondary hover:from-brand-primary-hover hover:to-brand-secondary-hover text-white rounded-xl text-sm font-bold shadow-xs transition-all cursor-pointer"
                     >
                       Áp dụng
                     </button>
@@ -2208,7 +2271,7 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
                 type="button"
                 onClick={() => triggerEntryCamera(entryPreview)}
                 disabled={isProcessingEntryPhoto}
-                className="flex-1 h-11 px-3 rounded-xl bg-[#E85627] hover:bg-[#D1481C] text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                className="flex-1 h-11 px-3 rounded-xl bg-brand-primary hover:bg-brand-primary-hover text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
                 <Camera className="w-4 h-4 shrink-0" />
                 <span>Chụp lại</span>
