@@ -1,10 +1,16 @@
-import { ReminderItem, ReminderRepeat } from '../types/hub';
+import { ReminderCalendarType, ReminderItem, ReminderRepeat } from '../types/hub';
 import {
   clampMonthDay,
   formatMonthKey,
   getEffectiveDayInMonth,
   parseMonthlyRemindAt,
 } from './monthlyReminders';
+import {
+  LunarDate,
+  getLunarMonthlyOccurrenceDates,
+  isSameLunarMonth,
+  solarToLunar,
+} from './lunarCalendar';
 
 export const MAX_REPEAT_AFTER_MINUTES = 60;
 export const MAX_REPEAT_WINDOW_MS = MAX_REPEAT_AFTER_MINUTES * 60_000;
@@ -269,12 +275,13 @@ export function formatWeekdaysSummary(weekdays: number[]): string {
 
 export interface NormalizedReminderSchedule {
   repeat: ReminderRepeat;
+  calendarType: ReminderCalendarType;
   timeStr: string;
   hour24: number;
   minute: number;
   timezone: string;
   weekdays: number[];
-  monthDay: number; // 1..31 (used when repeat === 'monthly')
+  monthDay: number; // 1..31 (solar) or 1..30 (lunar)
   leadMinutes: number;
   repeatAfterMinutes: number;
 }
@@ -283,6 +290,11 @@ export function normalizeReminderSchedule(rem: ReminderItem): NormalizedReminder
   const monthlyParsed = parseMonthlyRemindAt(rem.remindAt);
   const repeat: ReminderRepeat =
     rem.repeat === 'monthly' || monthlyParsed ? 'monthly' : 'weekly';
+  const calendarType: ReminderCalendarType =
+    repeat === 'monthly' &&
+    (rem.calendarType === 'lunar' || monthlyParsed?.calendarType === 'lunar')
+      ? 'lunar'
+      : 'solar';
   const { hour24, minute, timeStr } = monthlyParsed
     ? {
         hour24: monthlyParsed.hour24,
@@ -293,9 +305,17 @@ export function normalizeReminderSchedule(rem: ReminderItem): NormalizedReminder
   const timezone =
     rem.timezone && isValidTimezone(rem.timezone) ? rem.timezone : getDefaultTimezone();
   const weekdays = normalizeWeekdays(rem.weekdays, rem.remindAt);
+  const defaultDay =
+    calendarType === 'lunar'
+      ? (() => {
+          const p = getZonedParts(Date.now(), timezone);
+          return solarToLunar(p.year, p.month, p.day).day;
+        })()
+      : getZonedParts(Date.now(), timezone).day;
   const monthDay = clampMonthDay(
-    rem.monthDay ?? monthlyParsed?.monthDay ?? getZonedParts(Date.now(), timezone).day,
-    1
+    rem.monthDay ?? monthlyParsed?.monthDay ?? defaultDay,
+    1,
+    calendarType
   );
   const leadMinutes = Math.min(720, Math.max(0, Math.floor(Number(rem.leadMinutes) || 0)));
   // Monthly reminders strictly notify ONCE per month (never repeat-spam)
@@ -308,6 +328,7 @@ export function normalizeReminderSchedule(rem: ReminderItem): NormalizedReminder
         );
   return {
     repeat,
+    calendarType,
     timeStr,
     hour24,
     minute,
@@ -320,12 +341,19 @@ export function normalizeReminderSchedule(rem: ReminderItem): NormalizedReminder
 }
 
 export interface ReminderOccurrence {
-  occKey: string; // YYYY-MM-DD@HH:mm in reminder timezone
+  occKey: string; // YYYY-MM-DD@HH:mm in reminder timezone (Gregorian date even for lunar reminders)
   year: number;
   month: number;
   day: number;
   weekday: number;
   scheduledMs: number;
+  lunar?: LunarDate;
+  lunarLabel?: string;
+}
+
+function formatLunarShortLabel(lunar: LunarDate): string {
+  const leapSuffix = lunar.isLeap ? ' nhuận' : '';
+  return `${lunar.day}/${lunar.month}${leapSuffix} ÂL`;
 }
 
 export function getReminderOccurrences(
@@ -337,7 +365,41 @@ export function getReminderOccurrences(
   if (sched.repeat === 'monthly') {
     const nowParts = getZonedParts(nowMs, sched.timezone);
     const out: ReminderOccurrence[] = [];
-    // Probe previous month, current month, and next 2 months
+    if (sched.calendarType === 'lunar') {
+      const lunarOccs = getLunarMonthlyOccurrenceDates(
+        nowParts.year,
+        nowParts.month,
+        nowParts.day,
+        sched.monthDay,
+        1,
+        2
+      );
+      for (const lo of lunarOccs) {
+        const { year: y, month: m, day: d } = lo.solar;
+        const scheduledMs = zonedWallTimeToUtcMs(
+          y,
+          m,
+          d,
+          sched.hour24,
+          sched.minute,
+          sched.timezone
+        );
+        const wd = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+        const occKey = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}@${sched.timeStr}`;
+        out.push({
+          occKey,
+          year: y,
+          month: m,
+          day: d,
+          weekday: wd,
+          scheduledMs,
+          lunar: lo.lunar,
+          lunarLabel: formatLunarShortLabel(lo.lunar),
+        });
+      }
+      return out.sort((a, b) => a.scheduledMs - b.scheduledMs);
+    }
+    // Probe previous month, current month, and next 2 months (solar)
     for (let monthOffset = -1; monthOffset <= 2; monthOffset += 1) {
       const ref = new Date(Date.UTC(nowParts.year, nowParts.month - 1 + monthOffset, 1));
       const y = ref.getUTCFullYear();
@@ -375,11 +437,16 @@ export function getReminderOccurrences(
 
 export interface MonthlyReminderStatus {
   state: 'upcoming' | 'due_today' | 'overdue' | 'completed';
-  monthKey: string; // Current YYYY-MM in reminder timezone
+  calendarType: ReminderCalendarType;
+  monthKey: string; // Solar YYYY-MM of the due date (for local completion history)
   currentOccKey: string; // This month's occurrence key
-  effectiveDay: number;
+  effectiveDay: number; // Effective day (1..31 solar or 1..30 lunar)
+  currentSolarDate: { year: number; month: number; day: number };
+  currentLunar?: LunarDate;
   currentScheduledMs: number;
   nextScheduledMs: number;
+  nextSolarDate: { year: number; month: number; day: number };
+  nextLunar?: LunarDate;
   daysUntilDue: number;
   daysOverdue: number;
   isMonthDone: boolean;
@@ -391,6 +458,15 @@ export function isMonthlyDoneForMonth(rem: ReminderItem, monthKey: string): bool
   return doneOcc.startsWith(`${monthKey}-`);
 }
 
+function isDoneInSameLunarMonth(lastNotifiedFor: string | undefined, targetLunar: LunarDate): boolean {
+  if (!lastNotifiedFor || !lastNotifiedFor.startsWith('done:')) return false;
+  const doneOcc = lastNotifiedFor.slice(5);
+  const match = doneOcc.match(/^(\d{4})-(\d{2})-(\d{2})@/);
+  if (!match) return false;
+  const doneLunar = solarToLunar(Number(match[1]), Number(match[2]), Number(match[3]));
+  return isSameLunarMonth(doneLunar, targetLunar);
+}
+
 export function getMonthlyReminderStatus(
   rem: ReminderItem,
   nowMs = Date.now(),
@@ -398,8 +474,117 @@ export function getMonthlyReminderStatus(
 ): MonthlyReminderStatus {
   const sched = normalizeReminderSchedule(rem);
   const nowParts = getZonedParts(nowMs, sched.timezone);
+  const todayMidnightUtc = Date.UTC(nowParts.year, nowParts.month - 1, nowParts.day);
+
+  if (sched.calendarType === 'lunar') {
+    const lunarOccs = getLunarMonthlyOccurrenceDates(
+      nowParts.year,
+      nowParts.month,
+      nowParts.day,
+      sched.monthDay,
+      0,
+      1
+    );
+    const curr = lunarOccs[0];
+    const next = lunarOccs[1] || lunarOccs[0];
+    const monthKey = formatMonthKey(curr.solar.year, curr.solar.month);
+    const currentOccKey = `${monthKey}-${String(curr.solar.day).padStart(2, '0')}@${sched.timeStr}`;
+    const currentScheduledMs = zonedWallTimeToUtcMs(
+      curr.solar.year,
+      curr.solar.month,
+      curr.solar.day,
+      sched.hour24,
+      sched.minute,
+      sched.timezone
+    );
+    const nextScheduledMs = zonedWallTimeToUtcMs(
+      next.solar.year,
+      next.solar.month,
+      next.solar.day,
+      sched.hour24,
+      sched.minute,
+      sched.timezone
+    );
+    const isMonthDone =
+      isDoneInSameLunarMonth(rem.lastNotifiedFor, curr.lunar) || localCompletionExists;
+    if (isMonthDone) {
+      return {
+        state: 'completed',
+        calendarType: 'lunar',
+        monthKey,
+        currentOccKey,
+        effectiveDay: curr.lunar.day,
+        currentSolarDate: curr.solar,
+        currentLunar: curr.lunar,
+        currentScheduledMs,
+        nextScheduledMs,
+        nextSolarDate: next.solar,
+        nextLunar: next.lunar,
+        daysUntilDue: Math.max(0, Math.ceil((nextScheduledMs - nowMs) / 86_400_000)),
+        daysOverdue: 0,
+        isMonthDone: true,
+      };
+    }
+
+    const dueMidnightUtc = Date.UTC(curr.solar.year, curr.solar.month - 1, curr.solar.day);
+    const dayDiff = Math.round((todayMidnightUtc - dueMidnightUtc) / 86_400_000);
+    if (dayDiff > 0) {
+      return {
+        state: 'overdue',
+        calendarType: 'lunar',
+        monthKey,
+        currentOccKey,
+        effectiveDay: curr.lunar.day,
+        currentSolarDate: curr.solar,
+        currentLunar: curr.lunar,
+        currentScheduledMs,
+        nextScheduledMs,
+        nextSolarDate: next.solar,
+        nextLunar: next.lunar,
+        daysUntilDue: 0,
+        daysOverdue: dayDiff,
+        isMonthDone: false,
+      };
+    }
+    if (dayDiff === 0) {
+      return {
+        state: 'due_today',
+        calendarType: 'lunar',
+        monthKey,
+        currentOccKey,
+        effectiveDay: curr.lunar.day,
+        currentSolarDate: curr.solar,
+        currentLunar: curr.lunar,
+        currentScheduledMs,
+        nextScheduledMs: currentScheduledMs >= nowMs ? currentScheduledMs : nextScheduledMs,
+        nextSolarDate: next.solar,
+        nextLunar: next.lunar,
+        daysUntilDue: 0,
+        daysOverdue: 0,
+        isMonthDone: false,
+      };
+    }
+    return {
+      state: 'upcoming',
+      calendarType: 'lunar',
+      monthKey,
+      currentOccKey,
+      effectiveDay: curr.lunar.day,
+      currentSolarDate: curr.solar,
+      currentLunar: curr.lunar,
+      currentScheduledMs,
+      nextScheduledMs: currentScheduledMs,
+      nextSolarDate: curr.solar,
+      nextLunar: curr.lunar,
+      daysUntilDue: Math.abs(dayDiff),
+      daysOverdue: 0,
+      isMonthDone: false,
+    };
+  }
+
   const monthKey = formatMonthKey(nowParts.year, nowParts.month);
   const effectiveDay = getEffectiveDayInMonth(nowParts.year, nowParts.month, sched.monthDay);
+  const currentSolarDate = { year: nowParts.year, month: nowParts.month, day: effectiveDay };
   const currentOccKey = `${monthKey}-${String(effectiveDay).padStart(2, '0')}@${sched.timeStr}`;
   const currentScheduledMs = zonedWallTimeToUtcMs(
     nowParts.year,
@@ -414,6 +599,7 @@ export function getMonthlyReminderStatus(
   const nextY = nextRef.getUTCFullYear();
   const nextM = nextRef.getUTCMonth() + 1;
   const nextD = getEffectiveDayInMonth(nextY, nextM, sched.monthDay);
+  const nextSolarDate = { year: nextY, month: nextM, day: nextD };
   const nextMonthScheduledMs = zonedWallTimeToUtcMs(
     nextY,
     nextM,
@@ -427,29 +613,34 @@ export function getMonthlyReminderStatus(
   if (isMonthDone) {
     return {
       state: 'completed',
+      calendarType: 'solar',
       monthKey,
       currentOccKey,
       effectiveDay,
+      currentSolarDate,
       currentScheduledMs,
       nextScheduledMs: nextMonthScheduledMs,
+      nextSolarDate,
       daysUntilDue: Math.max(0, Math.ceil((nextMonthScheduledMs - nowMs) / 86_400_000)),
       daysOverdue: 0,
       isMonthDone: true,
     };
   }
 
-  const todayMidnightUtc = Date.UTC(nowParts.year, nowParts.month - 1, nowParts.day);
   const dueMidnightUtc = Date.UTC(nowParts.year, nowParts.month - 1, effectiveDay);
   const dayDiff = Math.round((todayMidnightUtc - dueMidnightUtc) / 86_400_000);
 
   if (dayDiff > 0) {
     return {
       state: 'overdue',
+      calendarType: 'solar',
       monthKey,
       currentOccKey,
       effectiveDay,
+      currentSolarDate,
       currentScheduledMs,
       nextScheduledMs: nextMonthScheduledMs,
+      nextSolarDate,
       daysUntilDue: 0,
       daysOverdue: dayDiff,
       isMonthDone: false,
@@ -459,11 +650,14 @@ export function getMonthlyReminderStatus(
   if (dayDiff === 0) {
     return {
       state: 'due_today',
+      calendarType: 'solar',
       monthKey,
       currentOccKey,
       effectiveDay,
+      currentSolarDate,
       currentScheduledMs,
       nextScheduledMs: currentScheduledMs >= nowMs ? currentScheduledMs : nextMonthScheduledMs,
+      nextSolarDate,
       daysUntilDue: 0,
       daysOverdue: 0,
       isMonthDone: false,
@@ -472,11 +666,14 @@ export function getMonthlyReminderStatus(
 
   return {
     state: 'upcoming',
+    calendarType: 'solar',
     monthKey,
     currentOccKey,
     effectiveDay,
+    currentSolarDate,
     currentScheduledMs,
     nextScheduledMs: currentScheduledMs,
+    nextSolarDate: currentSolarDate,
     daysUntilDue: Math.abs(dayDiff),
     daysOverdue: 0,
     isMonthDone: false,
@@ -486,6 +683,16 @@ export function getMonthlyReminderStatus(
 export function isOccurrenceDismissed(rem: ReminderItem, occKey: string): boolean {
   if (rem.lastNotifiedFor === `done:${occKey}`) return true;
   if (rem.repeat === 'monthly' && rem.lastNotifiedFor?.startsWith('done:')) {
+    const monthlyParsed = parseMonthlyRemindAt(rem.remindAt);
+    const isLunar = rem.calendarType === 'lunar' || monthlyParsed?.calendarType === 'lunar';
+    if (isLunar) {
+      const m = occKey.match(/^(\d{4})-(\d{2})-(\d{2})@/);
+      if (m) {
+        const occLunar = solarToLunar(Number(m[1]), Number(m[2]), Number(m[3]));
+        return isDoneInSameLunarMonth(rem.lastNotifiedFor, occLunar);
+      }
+      return false;
+    }
     const monthPrefix = occKey.slice(0, 7); // YYYY-MM
     if (monthPrefix.length === 7 && rem.lastNotifiedFor.slice(5).startsWith(`${monthPrefix}-`)) {
       return true;
@@ -690,6 +897,46 @@ function markSlotFired(slotKey: string, map: Record<string, number>, nowMs: numb
 
 const PUSH_FIRED_CACHE = 'qltc-push-fired-v1';
 const PUSH_ACK_CACHE = 'qltc-push-ack-v1';
+const PUSH_OPEN_CACHE = 'qltc-push-open-v1';
+const PENDING_OPEN_TTL_MS = 5 * 60_000;
+
+export interface PendingOpenReminders {
+  openId?: string;
+  reminderId?: string;
+  occKey?: string;
+  at: number;
+}
+
+export async function consumeOpenRemindersFromSwCache(
+  nowMs = Date.now()
+): Promise<PendingOpenReminders | null> {
+  if (typeof window === 'undefined' || !('caches' in window)) return null;
+  try {
+    const cache = await window.caches.open(PUSH_OPEN_CACHE);
+    const req = new Request('/_push_open/latest');
+    const res = await cache.match(req);
+    if (!res) return null;
+    await cache.delete(req);
+    const parsed = (await res.json()) as Partial<PendingOpenReminders> | null;
+    if (!parsed || typeof parsed !== 'object') return null;
+    const at = typeof parsed.at === 'number' && Number.isFinite(parsed.at) ? parsed.at : nowMs;
+    if (nowMs - at > PENDING_OPEN_TTL_MS) return null;
+    return {
+      openId: typeof parsed.openId === 'string' ? parsed.openId : undefined,
+      reminderId:
+        typeof parsed.reminderId === 'string' && parsed.reminderId.trim()
+          ? parsed.reminderId.trim()
+          : undefined,
+      occKey:
+        typeof parsed.occKey === 'string' && parsed.occKey.trim()
+          ? parsed.occKey.trim()
+          : undefined,
+      at,
+    };
+  } catch {
+    return null;
+  }
+}
 
 export interface AckedOccurrence {
   reminderId: string;
@@ -1006,7 +1253,9 @@ export function collectDueReminderNotifications(
               title: rem.title,
               body:
                 sched.repeat === 'monthly'
-                  ? `Nhắc định kỳ ngày ${occ.day}/${occ.month} (${timeLabel})${noteSuffix}`
+                  ? sched.calendarType === 'lunar' && occ.lunarLabel
+                    ? `Nhắc định kỳ ngày ${occ.lunarLabel} (${occ.day}/${occ.month} · ${timeLabel})${noteSuffix}`
+                    : `Nhắc định kỳ ngày ${occ.day}/${occ.month} (${timeLabel})${noteSuffix}`
                   : `Đến giờ hẹn (${timeLabel})${noteSuffix}`,
               tag: dueKey,
               repeat: sched.repeat === 'monthly' ? 'monthly' : 'weekly',
@@ -1023,7 +1272,10 @@ export function collectDueReminderNotifications(
             occKey: occ.occKey,
             stage: 'pre',
             title: `Sắp đến giờ (${minsLeft}p nữa): ${rem.title}`,
-            body: `Lúc ${timeLabel}${noteSuffix}`,
+            body:
+              sched.calendarType === 'lunar' && occ.lunarLabel
+                ? `Ngày ${occ.lunarLabel} lúc ${timeLabel}${noteSuffix}`
+                : `Lúc ${timeLabel}${noteSuffix}`,
             tag: preKey,
             repeat: sched.repeat === 'monthly' ? 'monthly' : 'weekly',
           });
@@ -1176,7 +1428,12 @@ export function downloadReminderIcs(reminder: ReminderItem): void {
     .join(',');
 
   const alarms: string[] = [];
-  const summary = escapeIcsText(reminder.title);
+  const isLunarMonthly = sched.repeat === 'monthly' && sched.calendarType === 'lunar';
+  const summary = escapeIcsText(
+    isLunarMonthly && upcoming?.lunarLabel
+      ? `${reminder.title} (${upcoming.lunarLabel})`
+      : reminder.title
+  );
 
   if (sched.leadMinutes > 0) {
     alarms.push(
@@ -1212,12 +1469,14 @@ export function downloadReminderIcs(reminder: ReminderItem): void {
     }
   }
 
-  const rruleLine =
-    sched.repeat === 'monthly'
-      ? `RRULE:FREQ=MONTHLY;BYMONTHDAY=${sched.monthDay}`
-      : byDay
-      ? `RRULE:FREQ=WEEKLY;BYDAY=${byDay}`
-      : '';
+  // Standard .ics RRULE has no native Vietnamese Lunar calendar support — export the exact next solar date
+  const rruleLine = isLunarMonthly
+    ? ''
+    : sched.repeat === 'monthly'
+    ? `RRULE:FREQ=MONTHLY;BYMONTHDAY=${sched.monthDay}`
+    : byDay
+    ? `RRULE:FREQ=WEEKLY;BYDAY=${byDay}`
+    : '';
 
   const lines = [
     'BEGIN:VCALENDAR',

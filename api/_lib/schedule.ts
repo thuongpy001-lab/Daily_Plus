@@ -1,3 +1,9 @@
+import {
+  getLunarMonthlyOccurrenceDates,
+  isSameLunarMonth,
+  solarToLunar,
+} from './lunarCalendar.js';
+
 export const MAX_LEAD_MINUTES = 720;
 export const MAX_REPEAT_AFTER_MINUTES = 60;
 export const MAX_REPEAT_WINDOW_MS = MAX_REPEAT_AFTER_MINUTES * 60_000;
@@ -21,7 +27,8 @@ export interface SyncedReminder {
   title: string;
   note?: string;
   repeat?: 'weekly' | 'monthly';
-  monthDay?: number; // 1..31 for monthly reminders
+  monthDay?: number; // 1..31 solar or 1..30 lunar for monthly reminders
+  calendarType?: 'solar' | 'lunar';
   remindAt: string; // HH:mm in timezone
   timezone: string;
   weekdays: number[]; // unique 0..6, ordered Mon..Sun
@@ -109,10 +116,14 @@ export function sanitizeReminders(raw: unknown): SyncedReminder[] {
 
     const rawRepeat = typeof obj.repeat === 'string' ? obj.repeat.trim().toLowerCase() : 'weekly';
     const isMonthly = rawRepeat === 'monthly';
+    const rawCal =
+      typeof obj.calendarType === 'string' ? obj.calendarType.trim().toLowerCase() : 'solar';
+    const calendarType: 'solar' | 'lunar' = isMonthly && rawCal === 'lunar' ? 'lunar' : 'solar';
+    const maxMonthDay = calendarType === 'lunar' ? 30 : 31;
     const monthDayRaw = typeof obj.monthDay === 'number' ? obj.monthDay : Number(obj.monthDay);
     const monthDay =
       isMonthly && Number.isFinite(monthDayRaw)
-        ? Math.min(31, Math.max(1, Math.floor(monthDayRaw)))
+        ? Math.min(maxMonthDay, Math.max(1, Math.floor(monthDayRaw)))
         : undefined;
     if (isMonthly && !monthDay) continue;
 
@@ -153,7 +164,7 @@ export function sanitizeReminders(raw: unknown): SyncedReminder[] {
       title,
       ...(note ? { note } : {}),
       repeat: isMonthly ? 'monthly' : 'weekly',
-      ...(isMonthly && monthDay ? { monthDay } : {}),
+      ...(isMonthly && monthDay ? { monthDay, calendarType } : {}),
       remindAt: parsedTime.timeStr,
       timezone,
       weekdays,
@@ -167,7 +178,10 @@ export function sanitizeReminders(raw: unknown): SyncedReminder[] {
 }
 
 export function reminderScheduleFingerprint(rem: SyncedReminder): string {
-  const mode = rem.repeat === 'monthly' ? `M${rem.monthDay || 1}` : `W${rem.weekdays.join(',')}`;
+  const mode =
+    rem.repeat === 'monthly'
+      ? `${rem.calendarType === 'lunar' ? 'L' : 'M'}${rem.monthDay || 1}`
+      : `W${rem.weekdays.join(',')}`;
   return `${rem.remindAt}|${rem.timezone}|${mode}|${rem.leadMinutes}|${rem.repeatAfterMinutes}`;
 }
 
@@ -306,8 +320,28 @@ export function collectDueServerNotifications(
     const timeLabel = formatTime12h(hour24, minute);
     const noteSuffix = rem.note ? ` — ${rem.note}` : '';
 
-    const candidateDates: Array<{ y: number; m: number; d: number }> = [];
-    if (isMonthly) {
+    const isLunarMonthly = isMonthly && rem.calendarType === 'lunar';
+    const candidateDates: Array<{ y: number; m: number; d: number; lunarLabel?: string }> = [];
+    if (isLunarMonthly) {
+      const targetDay = Math.min(30, Math.max(1, Math.floor(rem.monthDay || 1)));
+      const lunarOccs = getLunarMonthlyOccurrenceDates(
+        nowParts.year,
+        nowParts.month,
+        nowParts.day,
+        targetDay,
+        1,
+        1
+      );
+      for (const lo of lunarOccs) {
+        const leapSuffix = lo.lunar.isLeap ? ' nhuận' : '';
+        candidateDates.push({
+          y: lo.solar.year,
+          m: lo.solar.month,
+          d: lo.solar.day,
+          lunarLabel: `${lo.lunar.day}/${lo.lunar.month}${leapSuffix} ÂL`,
+        });
+      }
+    } else if (isMonthly) {
       const targetDay = Math.min(31, Math.max(1, Math.floor(rem.monthDay || 1)));
       for (let monthOffset = -1; monthOffset <= 1; monthOffset += 1) {
         const ref = new Date(Date.UTC(nowParts.year, nowParts.month - 1 + monthOffset, 1));
@@ -328,17 +362,23 @@ export function collectDueServerNotifications(
       }
     }
 
-    for (const { y, m, d } of candidateDates) {
+    for (const { y, m, d, lunarLabel } of candidateDates) {
       const scheduledMs = zonedWallTimeToUtcMs(y, m, d, hour24, minute, rem.timezone);
       const monthKey = `${y}-${String(m).padStart(2, '0')}`;
       const occKey = `${monthKey}-${String(d).padStart(2, '0')}@${timeStr}`;
       if (rem.lastNotifiedFor === `done:${occKey}`) continue;
-      if (
-        isMonthly &&
-        rem.lastNotifiedFor?.startsWith('done:') &&
-        rem.lastNotifiedFor.slice(5).startsWith(`${monthKey}-`)
-      ) {
-        continue;
+      if (isMonthly && rem.lastNotifiedFor?.startsWith('done:')) {
+        const doneOcc = rem.lastNotifiedFor.slice(5);
+        if (isLunarMonthly) {
+          const dm = doneOcc.match(/^(\d{4})-(\d{2})-(\d{2})@/);
+          if (dm) {
+            const doneLunar = solarToLunar(Number(dm[1]), Number(dm[2]), Number(dm[3]));
+            const occLunar = solarToLunar(y, m, d);
+            if (isSameLunarMonth(doneLunar, occLunar)) continue;
+          }
+        } else if (doneOcc.startsWith(`${monthKey}-`)) {
+          continue;
+        }
       }
 
       const preKey = `pre:${rem.id}:${occKey}`;
@@ -398,7 +438,9 @@ export function collectDueServerNotifications(
               stage: 'due',
               title: rem.title,
               body: isMonthly
-                ? `Nhắc định kỳ ngày ${d}/${m} (${timeLabel})${noteSuffix}`
+                ? isLunarMonthly && lunarLabel
+                  ? `Nhắc định kỳ ngày ${lunarLabel} (${d}/${m} · ${timeLabel})${noteSuffix}`
+                  : `Nhắc định kỳ ngày ${d}/${m} (${timeLabel})${noteSuffix}`
                 : `Đến giờ hẹn (${timeLabel})${noteSuffix}`,
               tag: dueKey,
               repeat: isMonthly ? 'monthly' : 'weekly',
@@ -415,7 +457,10 @@ export function collectDueServerNotifications(
             occKey,
             stage: 'pre',
             title: `Sắp đến giờ (${minsLeft}p nữa): ${rem.title}`,
-            body: `Lúc ${timeLabel}${noteSuffix}`,
+            body:
+              isLunarMonthly && lunarLabel
+                ? `Ngày ${lunarLabel} lúc ${timeLabel}${noteSuffix}`
+                : `Lúc ${timeLabel}${noteSuffix}`,
             tag: preKey,
             repeat: isMonthly ? 'monthly' : 'weekly',
           });

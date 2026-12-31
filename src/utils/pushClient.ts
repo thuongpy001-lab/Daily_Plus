@@ -213,7 +213,9 @@ function buildSyncPayload(reminders: ReminderItem[]) {
         title: r.title.trim().slice(0, 160),
         ...(r.note ? { note: r.note.trim().slice(0, 300) } : {}),
         repeat: isMonthly ? ('monthly' as const) : ('weekly' as const),
-        ...(isMonthly ? { monthDay: sched.monthDay } : {}),
+        ...(isMonthly
+          ? { monthDay: sched.monthDay, calendarType: sched.calendarType }
+          : {}),
         remindAt: sched.timeStr,
         timezone: sched.timezone,
         weekdays: isMonthly ? [0] : sched.weekdays,

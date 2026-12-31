@@ -1,7 +1,7 @@
 import { STORAGE_KEYS } from '../constants';
-import { MonthlyCompletionRecord, MonthlyPresetItem } from '../types/hub';
+import { MonthlyCompletionRecord, MonthlyPresetItem, ReminderCalendarType } from '../types/hub';
 
-const MONTHLY_ENCODED_RE = /^M(\d{1,2})@(\d{1,2}):(\d{1,2})$/;
+const MONTHLY_ENCODED_RE = /^([ML])(\d{1,2})@(\d{1,2}):(\d{1,2})$/;
 const MONTH_KEY_RE = /^\d{4}-\d{2}$/;
 
 export const DEFAULT_MONTHLY_PRESETS: MonthlyPresetItem[] = [
@@ -28,10 +28,15 @@ export const DEFAULT_MONTHLY_PRESETS: MonthlyPresetItem[] = [
   },
 ];
 
-export function clampMonthDay(value: unknown, fallback = 1): number {
+export function clampMonthDay(
+  value: unknown,
+  fallback = 1,
+  calendarType: ReminderCalendarType = 'solar'
+): number {
+  const maxDay = calendarType === 'lunar' ? 30 : 31;
   const n = typeof value === 'number' ? Math.floor(value) : parseInt(String(value ?? ''), 10);
-  if (Number.isInteger(n) && n >= 1 && n <= 31) return n;
-  return Math.min(31, Math.max(1, Math.floor(fallback) || 1));
+  if (Number.isInteger(n) && n >= 1 && n <= maxDay) return n;
+  return Math.min(maxDay, Math.max(1, Math.floor(fallback) || 1));
 }
 
 export function normalizeTimeHHMM(raw: unknown, fallback = '09:00'): string {
@@ -42,22 +47,35 @@ export function normalizeTimeHHMM(raw: unknown, fallback = '09:00'): string {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 }
 
-export function encodeMonthlyRemindAt(monthDay: number, timeStr: string): string {
-  const d = clampMonthDay(monthDay, 1);
+export function encodeMonthlyRemindAt(
+  monthDay: number,
+  timeStr: string,
+  calendarType: ReminderCalendarType = 'solar'
+): string {
+  const prefix = calendarType === 'lunar' ? 'L' : 'M';
+  const d = clampMonthDay(monthDay, 1, calendarType);
   const t = normalizeTimeHHMM(timeStr, '09:00');
-  return `M${String(d).padStart(2, '0')}@${t}`;
+  return `${prefix}${String(d).padStart(2, '0')}@${t}`;
 }
 
 export function parseMonthlyRemindAt(
   raw: unknown
-): { monthDay: number; timeStr: string; hour24: number; minute: number } | null {
+): {
+  monthDay: number;
+  timeStr: string;
+  hour24: number;
+  minute: number;
+  calendarType: ReminderCalendarType;
+} | null {
   if (typeof raw !== 'string') return null;
   const match = raw.trim().match(MONTHLY_ENCODED_RE);
   if (!match) return null;
-  const d = parseInt(match[1], 10);
-  const h = parseInt(match[2], 10);
-  const m = parseInt(match[3], 10);
-  if (!Number.isInteger(d) || d < 1 || d > 31) return null;
+  const calendarType: ReminderCalendarType = match[1] === 'L' ? 'lunar' : 'solar';
+  const maxDay = calendarType === 'lunar' ? 30 : 31;
+  const d = parseInt(match[2], 10);
+  const h = parseInt(match[3], 10);
+  const m = parseInt(match[4], 10);
+  if (!Number.isInteger(d) || d < 1 || d > maxDay) return null;
   if (!Number.isInteger(h) || h < 0 || h > 23) return null;
   if (!Number.isInteger(m) || m < 0 || m > 59) return null;
   return {
@@ -65,6 +83,7 @@ export function parseMonthlyRemindAt(
     hour24: h,
     minute: m,
     timeStr: `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`,
+    calendarType,
   };
 }
 
@@ -97,7 +116,8 @@ function sanitizePreset(raw: unknown, idx: number): MonthlyPresetItem | null {
     typeof obj.id === 'string' && obj.id.trim()
       ? obj.id.trim().slice(0, 64)
       : `preset_${Date.now()}_${idx}`;
-  const monthDay = clampMonthDay(obj.monthDay, 1);
+  const calendarType: ReminderCalendarType = obj.calendarType === 'lunar' ? 'lunar' : 'solar';
+  const monthDay = clampMonthDay(obj.monthDay, 1, calendarType);
   const remindAt = normalizeTimeHHMM(obj.remindAt, '09:00');
   const amtRaw =
     typeof obj.defaultAmount === 'number' ? obj.defaultAmount : Number(obj.defaultAmount);
@@ -110,6 +130,7 @@ function sanitizePreset(raw: unknown, idx: number): MonthlyPresetItem | null {
     id,
     title,
     monthDay,
+    ...(calendarType === 'lunar' ? { calendarType: 'lunar' as const } : {}),
     remindAt,
     ...(defaultAmount ? { defaultAmount } : {}),
     ...(note ? { note } : {}),

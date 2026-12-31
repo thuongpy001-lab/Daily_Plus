@@ -288,7 +288,7 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
-          importScripts: ['/sw-push.js'],
+          importScripts: ['/sw-push.js?v=2'],
           navigateFallbackDenylist: [/^\/__\//, /^\/api\//],
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           globIgnores: [

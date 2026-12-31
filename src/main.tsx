@@ -11,6 +11,19 @@ if (typeof window !== 'undefined') {
         .then(({ registerSW }) => {
           registerSW({
             immediate: true,
+            onRegisteredSW(_swUrl, registration) {
+              if (!registration) return;
+              let lastCheck = Date.now();
+              const checkUpdate = () => {
+                if (document.visibilityState === 'hidden') return;
+                const now = Date.now();
+                if (now - lastCheck < 5 * 60_000) return;
+                lastCheck = now;
+                void registration.update().catch(() => {});
+              };
+              document.addEventListener('visibilitychange', checkUpdate);
+              window.addEventListener('online', checkUpdate);
+            },
             onRegisterError() {
               // Never block app boot if SW registration fails (e.g. private browsing / iframe)
             },

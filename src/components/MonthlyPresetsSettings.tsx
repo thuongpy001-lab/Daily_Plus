@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ChevronLeft, Plus, Edit3, Trash2, RotateCcw, CalendarClock, Check, X } from 'lucide-react';
-import { MonthlyPresetItem } from '../types/hub';
+import { MonthlyPresetItem, ReminderCalendarType } from '../types/hub';
 import {
   clampMonthDay,
   loadMonthlyPresets,
@@ -24,6 +24,7 @@ export const MonthlyPresetsSettings: React.FC<MonthlyPresetsSettingsProps> = ({ 
   const [showForm, setShowForm] = useState(false);
 
   const [title, setTitle] = useState('');
+  const [calendarType, setCalendarType] = useState<ReminderCalendarType>('solar');
   const [dayInput, setDayInput] = useState('5');
   const [timeInput, setTimeInput] = useState('09:00');
   const [amountInput, setAmountInput] = useState('');
@@ -41,6 +42,7 @@ export const MonthlyPresetsSettings: React.FC<MonthlyPresetsSettingsProps> = ({ 
   const resetForm = () => {
     setEditingId(null);
     setTitle('');
+    setCalendarType('solar');
     setDayInput('5');
     setTimeInput('09:00');
     setAmountInput('');
@@ -52,6 +54,7 @@ export const MonthlyPresetsSettings: React.FC<MonthlyPresetsSettingsProps> = ({ 
   const openCreate = () => {
     setEditingId(null);
     setTitle('');
+    setCalendarType('solar');
     setDayInput('5');
     setTimeInput('09:00');
     setAmountInput('');
@@ -63,6 +66,7 @@ export const MonthlyPresetsSettings: React.FC<MonthlyPresetsSettingsProps> = ({ 
   const openEdit = (preset: MonthlyPresetItem) => {
     setEditingId(preset.id);
     setTitle(preset.title);
+    setCalendarType(preset.calendarType === 'lunar' ? 'lunar' : 'solar');
     setDayInput(String(preset.monthDay));
     setTimeInput(preset.remindAt);
     setAmountInput(preset.defaultAmount ? formatInputNumber(String(preset.defaultAmount)) : '');
@@ -78,9 +82,14 @@ export const MonthlyPresetsSettings: React.FC<MonthlyPresetsSettingsProps> = ({ 
       setFormError('Vui lòng nhập tên mẫu nhắc nhở.');
       return;
     }
+    const maxDay = calendarType === 'lunar' ? 30 : 31;
     const dayNum = parseInt(dayInput, 10);
-    if (!Number.isInteger(dayNum) || dayNum < 1 || dayNum > 31) {
-      setFormError('Ngày trong tháng phải từ 1 đến 31.');
+    if (!Number.isInteger(dayNum) || dayNum < 1 || dayNum > maxDay) {
+      setFormError(
+        calendarType === 'lunar'
+          ? 'Ngày âm lịch phải từ 1 đến 30.'
+          : 'Ngày trong tháng phải từ 1 đến 31.'
+      );
       return;
     }
     const safeTime = normalizeTimeHHMM(timeInput, '09:00');
@@ -91,7 +100,8 @@ export const MonthlyPresetsSettings: React.FC<MonthlyPresetsSettingsProps> = ({ 
     const nextItem: MonthlyPresetItem = {
       id: editingId || `preset_${Date.now()}`,
       title: trimmedTitle.slice(0, 120),
-      monthDay: clampMonthDay(dayNum, 5),
+      monthDay: clampMonthDay(dayNum, 5, calendarType),
+      ...(calendarType === 'lunar' ? { calendarType: 'lunar' as const } : {}),
       remindAt: safeTime,
       ...(defaultAmount ? { defaultAmount } : {}),
       ...(trimmedNote ? { note: trimmedNote } : {}),
@@ -203,10 +213,44 @@ export const MonthlyPresetsSettings: React.FC<MonthlyPresetsSettingsProps> = ({ 
               />
             </div>
 
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold text-slate-700">Loại lịch</span>
+              <div className="grid grid-cols-2 bg-white border border-slate-200 rounded-xl p-0.5 shrink-0">
+                {(
+                  [
+                    { value: 'solar', label: 'Dương lịch' },
+                    { value: 'lunar', label: 'Âm lịch' },
+                  ] as const
+                ).map((opt) => {
+                  const active = calendarType === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => {
+                        setCalendarType(opt.value);
+                        setFormError(null);
+                      }}
+                      className={`px-3 h-7 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${
+                        active
+                          ? 'bg-[#E85627] text-white'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             <div className="grid grid-cols-2 gap-2.5">
               <div>
                 <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                  Ngày trong tháng (1–31)
+                  {calendarType === 'lunar'
+                    ? 'Ngày âm lịch (1–30)'
+                    : 'Ngày trong tháng (1–31)'}
                 </label>
                 <input
                   type="text"
@@ -216,7 +260,7 @@ export const MonthlyPresetsSettings: React.FC<MonthlyPresetsSettingsProps> = ({ 
                     setDayInput(e.target.value.replace(/\D/g, '').slice(0, 2));
                     if (formError) setFormError(null);
                   }}
-                  placeholder="5"
+                  placeholder={calendarType === 'lunar' ? '15' : '5'}
                   className="w-full h-10 px-3 text-sm font-bold font-mono-num bg-white border border-slate-300 rounded-xl focus:outline-none focus:border-[#E85627]"
                 />
               </div>
@@ -305,7 +349,8 @@ export const MonthlyPresetsSettings: React.FC<MonthlyPresetsSettingsProps> = ({ 
                       {preset.title}
                     </div>
                     <div className="text-[11px] text-slate-500 font-mono-num mt-0.5">
-                      Ngày {preset.monthDay} · {preset.remindAt}
+                      Ngày {preset.monthDay}
+                      {preset.calendarType === 'lunar' ? ' ÂL' : ' DL'} · {preset.remindAt}
                       {preset.defaultAmount
                         ? ` · ${formatExactCurrencyVND(preset.defaultAmount)}`
                         : ''}

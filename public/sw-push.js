@@ -1,5 +1,6 @@
 const PUSH_FIRED_CACHE = 'qltc-push-fired-v1';
 const PUSH_ACK_CACHE = 'qltc-push-ack-v1';
+const PUSH_OPEN_CACHE = 'qltc-push-open-v1';
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(self.clients.claim());
@@ -24,6 +25,24 @@ function extractReminderMeta(notification) {
     }
   }
   return { reminderId, occKey };
+}
+
+function resolveRemindersTargetUrl(rawUrl, reminderId) {
+  if (typeof rawUrl === 'string' && rawUrl.startsWith('/') && !rawUrl.startsWith('//')) {
+    if (rawUrl.includes('section=reminders')) {
+      if (reminderId && !rawUrl.includes('reminderId=')) {
+        const sep = rawUrl.includes('?') ? '&' : '?';
+        return `${rawUrl}${sep}reminderId=${encodeURIComponent(reminderId)}`;
+      }
+      return rawUrl;
+    }
+    if (rawUrl !== '/') {
+      return rawUrl;
+    }
+  }
+  return reminderId
+    ? `/?tab=hub&section=reminders&reminderId=${encodeURIComponent(reminderId)}`
+    : '/?tab=hub&section=reminders';
 }
 
 async function broadcastEvent(message) {
@@ -85,6 +104,22 @@ async function recordAckedOccurrence(reminderId, occKey) {
   await broadcastEvent({ type: 'PUSH_ACK', reminderId, occKey });
 }
 
+async function recordPendingOpenReminders(openMsg) {
+  try {
+    if ('caches' in self) {
+      const cache = await self.caches.open(PUSH_OPEN_CACHE);
+      await cache.put(
+        new Request('/_push_open/latest'),
+        new Response(JSON.stringify(openMsg), {
+          headers: { 'Content-Type': 'application/json' },
+        })
+      );
+    }
+  } catch {
+    // Ignore cache write errors
+  }
+}
+
 async function ackOccurrenceOnServer(reminderId, occKey) {
   if (!reminderId || !occKey) return;
   try {
@@ -117,20 +152,6 @@ async function closeMatchingNotifications(reminderId, occKey) {
   } catch {
     // Ignore
   }
-}
-
-function sanitizeTargetUrl(rawUrl) {
-  if (typeof rawUrl === 'string' && rawUrl.startsWith('/') && !rawUrl.startsWith('//')) {
-    return rawUrl;
-  }
-  return '/';
-}
-
-function buildAckOpenUrl(basePath, reminderId, occKey) {
-  const safeBase = sanitizeTargetUrl(basePath);
-  if (!reminderId || !occKey) return safeBase;
-  const sep = safeBase.includes('?') ? '&' : '?';
-  return `${safeBase}${sep}ackRem=${encodeURIComponent(reminderId)}&ackOcc=${encodeURIComponent(occKey)}`;
 }
 
 self.addEventListener('push', (event) => {
@@ -172,7 +193,7 @@ self.addEventListener('push', (event) => {
     requireInteraction: true,
     vibrate: [200, 100, 200],
     data: {
-      url: sanitizeTargetUrl(payload.url || '/?tab=hub&section=reminders'),
+      url: resolveRemindersTargetUrl(payload.url, reminderId),
       repeat,
       ...(reminderId ? { reminderId } : {}),
       ...(occKey ? { occKey } : {}),
@@ -190,8 +211,8 @@ self.addEventListener('push', (event) => {
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const data = event.notification.data || {};
-  const targetUrl = sanitizeTargetUrl(data.url || '/?tab=hub&section=reminders');
   const { reminderId, occKey } = extractReminderMeta(event.notification);
+  const targetPath = resolveRemindersTargetUrl(data.url, reminderId);
 
   const run = async () => {
     // Only the explicit action button ("Đã xong hôm nay" / "Đã xong tháng này") silently completes it
@@ -206,12 +227,21 @@ self.addEventListener('notificationclick', (event) => {
       return;
     }
 
-    // Tapping the notification body opens straight to the Reminders screen so the user can check off (with amount/note)
+    const openId = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const targetWithOpenId = targetPath.includes('?')
+      ? `${targetPath}&openId=${encodeURIComponent(openId)}`
+      : `${targetPath}?openId=${encodeURIComponent(openId)}`;
+    const absoluteTargetUrl = new URL(targetWithOpenId, self.location.origin).href;
+
+    // Persist intent BEFORE focusing/opening so frozen/cold-starting PWAs never drop navigation
     const openMsg = {
       type: 'PUSH_OPEN_REMINDERS',
+      openId,
+      at: Date.now(),
       ...(reminderId ? { reminderId } : {}),
       ...(occKey ? { occKey } : {}),
     };
+    await recordPendingOpenReminders(openMsg);
 
     try {
       if (typeof BroadcastChannel !== 'undefined') {
@@ -224,19 +254,29 @@ self.addEventListener('notificationclick', (event) => {
     }
 
     const clientList = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    for (const client of clientList) {
+    const sameOriginClients = clientList.filter(
+      (c) => typeof c.url === 'string' && c.url.startsWith(self.location.origin)
+    );
+    const orderedClients = sameOriginClients.length > 0 ? sameOriginClients : clientList;
+
+    for (const client of orderedClients) {
       try {
         client.postMessage(openMsg);
       } catch {
         // Ignore
       }
       if ('focus' in client) {
-        await client.focus();
-        return;
+        try {
+          await client.focus();
+          return;
+        } catch {
+          // Continue to next client or openWindow
+        }
       }
     }
+
     if (self.clients.openWindow) {
-      await self.clients.openWindow(targetUrl);
+      await self.clients.openWindow(absoluteTargetUrl);
     }
   };
 

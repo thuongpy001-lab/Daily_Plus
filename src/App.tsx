@@ -38,6 +38,7 @@ import {
   closeReminderNotifications,
   collectDueReminderNotifications,
   consumeAckFromUrlParams,
+  consumeOpenRemindersFromSwCache,
   getNextPushInfo,
   makeDismissedKey,
   markReminderSlotFired,
@@ -294,6 +295,14 @@ export default function App() {
     }
     return null;
   });
+  const [openedFromNotif, setOpenedFromNotif] = useState<boolean>(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      return params.get('tab') === 'hub' && params.get('section') === 'reminders';
+    } catch {
+      return false;
+    }
+  });
   const [settingsNavRequest, setSettingsNavRequest] = useState<{
     view: 'monthlyPresets';
     nonce: number;
@@ -353,6 +362,7 @@ export default function App() {
   const remindersRef = useRef(hubData.reminders);
   remindersRef.current = hubData.reminders;
   const pendingLocalAcksRef = useRef<Map<string, { occKey: string; at: number }>>(new Map());
+  const lastHandledOpenIdRef = useRef<string | null>(null);
 
   // Echo-write prevention & debounce tracking
   const syncReadyUidRef = useRef<string | null>(null);
@@ -917,7 +927,25 @@ export default function App() {
     [updateHubData]
   );
 
-  // Immediately capture cold-start notification tap acks + deep-link query params before auth/Firestore finishes
+  const openRemindersFromNotif = useCallback((reminderId?: string, openId?: string) => {
+    if (openId && lastHandledOpenIdRef.current === openId) {
+      return;
+    }
+    if (openId) {
+      lastHandledOpenIdRef.current = openId;
+    }
+    setOpenedFromNotif(true);
+    setActiveTab('hub');
+    setIsHistoryExpandedView(false);
+    setHubNavRequest({
+      section: 'reminders',
+      reminderId: reminderId && reminderId.trim() ? reminderId.trim() : undefined,
+      nonce: Date.now(),
+    });
+  }, []);
+
+  // Immediately capture cold-start notification tap acks + deep-link query params + SW open cache
+  // Runs unconditionally (even while Firebase auth is still resolving) so PUSH_OPEN_REMINDERS is never dropped.
   useEffect(() => {
     const urlAck = consumeAckFromUrlParams();
     if (urlAck) {
@@ -925,20 +953,22 @@ export default function App() {
     }
     try {
       const params = new URLSearchParams(window.location.search);
-      if (params.has('tab') || params.has('section') || params.has('reminderId')) {
-        if (params.get('tab') === 'hub') {
+      if (
+        params.has('tab') ||
+        params.has('section') ||
+        params.has('reminderId') ||
+        params.has('openId')
+      ) {
+        const openId = params.get('openId') || undefined;
+        if (params.get('tab') === 'hub' && params.get('section') === 'reminders') {
+          openRemindersFromNotif(params.get('reminderId') || undefined, openId);
+        } else if (params.get('tab') === 'hub') {
           setActiveTab('hub');
-          if (params.get('section') === 'reminders') {
-            setHubNavRequest({
-              section: 'reminders',
-              reminderId: params.get('reminderId') || undefined,
-              nonce: Date.now(),
-            });
-          }
         }
         params.delete('tab');
         params.delete('section');
         params.delete('reminderId');
+        params.delete('openId');
         const nextSearch = params.toString();
         const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
         window.history.replaceState(null, '', nextUrl);
@@ -946,6 +976,16 @@ export default function App() {
     } catch {
       // ignore
     }
+
+    const checkPendingOpenCache = () => {
+      void consumeOpenRemindersFromSwCache().then((pending) => {
+        if (pending) {
+          openRemindersFromNotif(pending.reminderId, pending.openId);
+        }
+      });
+    };
+
+    checkPendingOpenCache();
     void syncAckedOccurrencesFromSwCache().then((acks) => {
       if (acks.length > 0) applyAckedOccurrences(acks);
     });
@@ -961,12 +1001,14 @@ export default function App() {
       }
     };
     const onNotifOpenReminders = (event: Event) => {
-      const detail = (event as CustomEvent<{ reminderId?: unknown }>).detail;
+      const detail = (
+        event as CustomEvent<{ reminderId?: unknown; openId?: unknown }>
+      ).detail;
       const reminderId =
         detail && typeof detail.reminderId === 'string' ? detail.reminderId : undefined;
-      setActiveTab('hub');
-      setIsHistoryExpandedView(false);
-      setHubNavRequest({ section: 'reminders', reminderId, nonce: Date.now() });
+      const openId =
+        detail && typeof detail.openId === 'string' ? detail.openId : undefined;
+      openRemindersFromNotif(reminderId, openId);
     };
     const onNotifReset = (event: Event) => {
       const detail = (event as CustomEvent<{ reminderId?: unknown }>).detail;
@@ -974,15 +1016,68 @@ export default function App() {
         pendingLocalAcksRef.current.delete(detail.reminderId);
       }
     };
+    const handleGlobalPushOpen = (data: unknown) => {
+      if (!data || typeof data !== 'object') return;
+      const msg = data as { type?: unknown; reminderId?: unknown; openId?: unknown };
+      if (msg.type === 'PUSH_OPEN_REMINDERS') {
+        openRemindersFromNotif(
+          typeof msg.reminderId === 'string' ? msg.reminderId : undefined,
+          typeof msg.openId === 'string' ? msg.openId : undefined
+        );
+        // Clear persisted open intent so subsequent focus event doesn't re-trigger
+        void consumeOpenRemindersFromSwCache();
+      }
+    };
+
+    const onGlobalSwMessage = (event: MessageEvent) => handleGlobalPushOpen(event.data);
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', onGlobalSwMessage);
+    }
+
+    let openChannel: BroadcastChannel | null = null;
+    if (typeof BroadcastChannel !== 'undefined') {
+      try {
+        openChannel = new BroadcastChannel('qltc_push_events');
+        openChannel.onmessage = (event) => handleGlobalPushOpen(event.data);
+      } catch {
+        openChannel = null;
+      }
+    }
+
+    const onWakeForOpen = () => {
+      if (document.visibilityState === 'visible') {
+        checkPendingOpenCache();
+      }
+    };
+
     window.addEventListener('qltc:notif_ack', onNotifAck);
     window.addEventListener('qltc:notif_open_reminders', onNotifOpenReminders);
     window.addEventListener('qltc:notif_reset', onNotifReset);
+    window.addEventListener('focus', checkPendingOpenCache);
+    window.addEventListener('pageshow', checkPendingOpenCache);
+    document.addEventListener('visibilitychange', onWakeForOpen);
     return () => {
       window.removeEventListener('qltc:notif_ack', onNotifAck);
       window.removeEventListener('qltc:notif_open_reminders', onNotifOpenReminders);
       window.removeEventListener('qltc:notif_reset', onNotifReset);
+      window.removeEventListener('focus', checkPendingOpenCache);
+      window.removeEventListener('pageshow', checkPendingOpenCache);
+      document.removeEventListener('visibilitychange', onWakeForOpen);
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.removeEventListener('message', onGlobalSwMessage);
+      }
+      if (openChannel) {
+        openChannel.close();
+      }
     };
-  }, [applyAckedOccurrences]);
+  }, [applyAckedOccurrences, openRemindersFromNotif]);
+
+  // Skip splash wait once auth is ready when launched directly from a lock-screen notification
+  useEffect(() => {
+    if (authReady && openedFromNotif && !splashDone) {
+      setSplashDone(true);
+    }
+  }, [authReady, openedFromNotif, splashDone]);
 
   // Background Web Push status + SW fired/ack sync + automatic schedule upload
   useEffect(() => {
@@ -1008,14 +1103,6 @@ export default function App() {
         typeof msg.occKey === 'string'
       ) {
         applyAckedOccurrences([{ reminderId: msg.reminderId, occKey: msg.occKey }]);
-      } else if (msg.type === 'PUSH_OPEN_REMINDERS') {
-        setActiveTab('hub');
-        setIsHistoryExpandedView(false);
-        setHubNavRequest({
-          section: 'reminders',
-          reminderId: typeof msg.reminderId === 'string' ? msg.reminderId : undefined,
-          nonce: Date.now(),
-        });
       }
     };
 

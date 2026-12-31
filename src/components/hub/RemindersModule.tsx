@@ -20,7 +20,12 @@ import {
   Settings2,
   X,
 } from 'lucide-react';
-import { MonthlyPresetItem, ReminderItem, ReminderRepeat } from '../../types/hub';
+import {
+  MonthlyPresetItem,
+  ReminderCalendarType,
+  ReminderItem,
+  ReminderRepeat,
+} from '../../types/hub';
 import {
   formatExactCurrencyVND,
   formatInputNumber,
@@ -37,6 +42,7 @@ import {
   recordMonthlyCompletion,
   removeMonthlyCompletion,
 } from '../../utils/monthlyReminders';
+import { getLunarMonthlyOccurrenceDates, solarToLunar } from '../../utils/lunarCalendar';
 import {
   MAX_REPEAT_AFTER_MINUTES,
   WEEKDAY_OPTIONS,
@@ -114,6 +120,7 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [repeatMode, setRepeatMode] = useState<ReminderRepeat>('weekly');
+  const [calendarType, setCalendarType] = useState<ReminderCalendarType>('solar');
   const [monthDayInput, setMonthDayInput] = useState(() =>
     String(getZonedParts(Date.now(), deviceTimezone).day)
   );
@@ -168,18 +175,40 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
   useEffect(() => {
     if (!focusReminder?.id) return;
     setHighlightedId(focusReminder.id);
-    const scrollTimer = window.setTimeout(() => {
+    let cancelled = false;
+    let attempts = 0;
+    let scrollTimer: number | null = null;
+    let clearTimer: number | null = null;
+
+    const tryScroll = () => {
+      if (cancelled) return;
       const el = cardRefs.current[focusReminder.id];
       if (el && typeof el.scrollIntoView === 'function') {
         el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        clearTimer = window.setTimeout(() => {
+          if (!cancelled) {
+            setHighlightedId((curr) => (curr === focusReminder.id ? null : curr));
+          }
+        }, 5000);
+        return;
       }
-    }, 120);
-    const clearTimer = window.setTimeout(() => {
-      setHighlightedId((curr) => (curr === focusReminder.id ? null : curr));
-    }, 3600);
+      attempts += 1;
+      if (attempts < 25) {
+        scrollTimer = window.setTimeout(tryScroll, 200);
+      } else {
+        clearTimer = window.setTimeout(() => {
+          if (!cancelled) {
+            setHighlightedId((curr) => (curr === focusReminder.id ? null : curr));
+          }
+        }, 3000);
+      }
+    };
+
+    scrollTimer = window.setTimeout(tryScroll, 120);
     return () => {
-      window.clearTimeout(scrollTimer);
-      window.clearTimeout(clearTimer);
+      cancelled = true;
+      if (scrollTimer !== null) window.clearTimeout(scrollTimer);
+      if (clearTimer !== null) window.clearTimeout(clearTimer);
     };
   }, [focusReminder]);
 
@@ -251,6 +280,7 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
     const defaults = getDefaultTimeForTz(deviceTimezone);
     setEditingId(null);
     setRepeatMode('weekly');
+    setCalendarType('solar');
     setMonthDayInput(String(getZonedParts(Date.now(), deviceTimezone).day));
     setTitle('');
     setNote('');
@@ -270,6 +300,7 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
     setMonthlyPresets(loadMonthlyPresets());
     setEditingId(null);
     setRepeatMode(mode);
+    setCalendarType('solar');
     setMonthDayInput(String(getZonedParts(Date.now(), deviceTimezone).day));
     setTitle('');
     setNote('');
@@ -287,9 +318,11 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
   const applyMonthlyPreset = (preset: MonthlyPresetItem) => {
     const [hStr, mStr] = (preset.remindAt || '09:00').split(':');
     const t12 = to12Hour(parseInt(hStr || '9', 10) || 9, parseInt(mStr || '0', 10) || 0);
+    const nextCal: ReminderCalendarType = preset.calendarType === 'lunar' ? 'lunar' : 'solar';
     setRepeatMode('monthly');
+    setCalendarType(nextCal);
     setTitle(preset.title);
-    setMonthDayInput(String(clampMonthDay(preset.monthDay, 1)));
+    setMonthDayInput(String(clampMonthDay(preset.monthDay, 1, nextCal)));
     setHourInput(String(t12.hour12).padStart(2, '0'));
     setMinuteInput(String(t12.minute).padStart(2, '0'));
     setPeriod(t12.period);
@@ -307,6 +340,7 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
     setMonthlyPresets(loadMonthlyPresets());
     setEditingId(item.id);
     setRepeatMode(sched.repeat === 'monthly' ? 'monthly' : 'weekly');
+    setCalendarType(sched.calendarType);
     setMonthDayInput(String(sched.monthDay));
     setTitle(item.title);
     setNote(item.note || '');
@@ -431,10 +465,16 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
     }
 
     const isMonthly = repeatMode === 'monthly';
+    const isLunar = isMonthly && calendarType === 'lunar';
+    const maxDay = isLunar ? 30 : 31;
     const monthDayNum = parseInt(monthDayInput, 10);
     if (isMonthly) {
-      if (!Number.isInteger(monthDayNum) || monthDayNum < 1 || monthDayNum > 31) {
-        setFormError('Ngày trong tháng phải từ 1 đến 31.');
+      if (!Number.isInteger(monthDayNum) || monthDayNum < 1 || monthDayNum > maxDay) {
+        setFormError(
+          isLunar
+            ? 'Ngày âm lịch phải từ 1 đến 30.'
+            : 'Ngày trong tháng phải từ 1 đến 31.'
+        );
         return;
       }
     }
@@ -470,7 +510,10 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
     const orderedWeekdays = isMonthly
       ? [0]
       : WEEKDAY_OPTIONS.map((o) => o.value).filter((d) => weekdays.includes(d));
-    const safeMonthDay = isMonthly ? clampMonthDay(monthDayNum, 1) : undefined;
+    const safeMonthDay = isMonthly ? clampMonthDay(monthDayNum, 1, calendarType) : undefined;
+    const safeCalendarType: ReminderCalendarType | undefined = isMonthly
+      ? calendarType
+      : undefined;
 
     if (editingId) {
       clearReminderFiredSlots(editingId);
@@ -490,6 +533,7 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
                 repeatAfterMinutes,
                 weekdays: orderedWeekdays,
                 monthDay: safeMonthDay,
+                calendarType: safeCalendarType,
                 timezone,
                 repeat: isMonthly ? 'monthly' : 'weekly',
                 lastNotifiedFor: undefined,
@@ -508,6 +552,7 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
         repeatAfterMinutes,
         weekdays: orderedWeekdays,
         ...(safeMonthDay ? { monthDay: safeMonthDay } : {}),
+        ...(safeCalendarType ? { calendarType: safeCalendarType } : {}),
         timezone,
         repeat: isMonthly ? 'monthly' : 'weekly',
         enabled: true,
@@ -518,7 +563,7 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
         pushSnapshot.status === 'ready'
           ? 'Đã tạo nhắc nhở. Bấm "Bật đẩy nền" ở trên để nhận báo khi tắt màn hình.'
           : isMonthly
-          ? `Đã tạo nhắc nhở ngày ${safeMonthDay} hằng tháng.`
+          ? `Đã tạo nhắc nhở ngày ${safeMonthDay} ${isLunar ? 'Âm lịch' : 'Dương lịch'} hằng tháng.`
           : 'Đã tạo nhắc nhở mới.'
       );
     }
@@ -841,6 +886,7 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
                       className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-[#FFF3EE] border border-[#FAD4C5] text-[11px] font-semibold text-slate-800 hover:text-[#C94218] cursor-pointer transition-colors"
                     >
                       {preset.title} · Ngày {preset.monthDay}
+                      {preset.calendarType === 'lunar' ? ' ÂL' : ''}
                     </button>
                   ))}
                 </div>
@@ -975,15 +1021,64 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
             </div>
           </div>
 
-          {/* Schedule Picker: Weekly Weekdays OR Monthly Day (1–31) */}
+          {/* Schedule Picker: Weekly Weekdays OR Monthly Day (Solar 1–31 / Lunar 1–30) */}
           {repeatMode === 'monthly' ? (
-            <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-2">
+            <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-2.5">
+              {/* Calendar Type Toggle: Dương lịch / Âm lịch */}
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-slate-700">Loại lịch</span>
+                <div
+                  role="group"
+                  aria-label="Chọn Dương lịch hoặc Âm lịch"
+                  className="grid grid-cols-2 bg-white border border-slate-200 rounded-xl p-0.5 shrink-0"
+                >
+                  {(
+                    [
+                      { value: 'solar', label: 'Dương lịch' },
+                      { value: 'lunar', label: 'Âm lịch' },
+                    ] as const
+                  ).map((opt) => {
+                    const active = calendarType === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => {
+                          setCalendarType(opt.value);
+                          const p = getZonedParts(nowTick, timezone);
+                          const parsed = parseInt(monthDayInput, 10);
+                          if (opt.value === 'lunar') {
+                            if (!Number.isInteger(parsed) || parsed < 1 || parsed > 30) {
+                              setMonthDayInput(String(solarToLunar(p.year, p.month, p.day).day));
+                            }
+                          } else if (!Number.isInteger(parsed) || parsed < 1 || parsed > 31) {
+                            setMonthDayInput(String(p.day));
+                          }
+                          setFormError(null);
+                        }}
+                        className={`px-3 h-8 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                          active
+                            ? 'bg-[#E85627] text-white shadow-2xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               <div className="flex items-center justify-between gap-2">
                 <label
                   htmlFor="reminder-month-day"
                   className="text-xs font-semibold text-slate-700"
                 >
-                  Ngày nhắc hằng tháng (1–31) <span className="text-[#E85627]">*</span>
+                  {calendarType === 'lunar'
+                    ? 'Ngày âm lịch hằng tháng (1–30)'
+                    : 'Ngày nhắc hằng tháng (1–31)'}{' '}
+                  <span className="text-[#E85627]">*</span>
                 </label>
                 <input
                   id="reminder-month-day"
@@ -994,13 +1089,44 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
                     setMonthDayInput(sanitizeDigits(e.target.value, 2));
                     if (formError) setFormError(null);
                   }}
-                  placeholder="5"
+                  placeholder={calendarType === 'lunar' ? '15' : '5'}
                   className="w-20 h-10 px-2 text-center text-base font-bold font-mono-num bg-white border border-slate-300 rounded-xl focus:outline-none focus:border-[#E85627]"
                 />
               </div>
+
+              {calendarType === 'lunar' &&
+                (() => {
+                  const target = parseInt(monthDayInput, 10);
+                  if (!Number.isInteger(target) || target < 1 || target > 30) return null;
+                  const p = getZonedParts(nowTick, timezone);
+                  const occs = getLunarMonthlyOccurrenceDates(p.year, p.month, p.day, target, 0, 1);
+                  const todayUtc = Date.UTC(p.year, p.month - 1, p.day);
+                  const upcoming =
+                    occs.find(
+                      (o) => Date.UTC(o.solar.year, o.solar.month - 1, o.solar.day) >= todayUtc
+                    ) || occs[occs.length - 1];
+                  if (!upcoming) return null;
+                  const dd = String(upcoming.solar.day).padStart(2, '0');
+                  const mm = String(upcoming.solar.month).padStart(2, '0');
+                  const leapLabel = upcoming.lunar.isLeap ? ' nhuận' : '';
+                  return (
+                    <div className="text-[11px] font-semibold text-[#C94218] bg-[#FFF3EE] border border-[#FAD4C5] rounded-lg px-2.5 py-1.5">
+                      Kỳ tới: ngày {dd}/{mm}/{upcoming.solar.year} Dương lịch (
+                      {upcoming.lunar.day}/{upcoming.lunar.month}
+                      {leapLabel} ÂL)
+                    </div>
+                  );
+                })()}
+
               <p className="text-[11px] text-slate-500 leading-snug">
-                Mỗi tháng chỉ gửi thông báo <strong>1 lần</strong> đúng ngày đã chọn. Qua ngày đó sẽ giữ hiển thị trong app nhưng không báo lại.
-                {parseInt(monthDayInput, 10) >= 29
+                Mỗi tháng chỉ gửi thông báo <strong>1 lần</strong> đúng ngày{' '}
+                {calendarType === 'lunar' ? 'âm lịch' : 'dương lịch'} đã chọn. Qua ngày đó sẽ giữ
+                hiển thị trong app nhưng không báo lại.
+                {calendarType === 'lunar'
+                  ? parseInt(monthDayInput, 10) === 30
+                    ? ' (Tháng âm lịch thiếu 29 ngày sẽ tự nhắc vào ngày 29.)'
+                    : ''
+                  : parseInt(monthDayInput, 10) >= 29
                   ? ' (Tháng không có ngày này sẽ tự dời về ngày cuối tháng.)'
                   : ''}
               </p>
@@ -1148,16 +1274,37 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
               ? getMonthlyHistoryForReminder(monthlyCompletions, rem.id)
               : [];
             const nowParts = getZonedParts(nowTick, sched.timezone);
-            const currentMonthKey = `${nowParts.year}-${String(nowParts.month).padStart(2, '0')}`;
+            const isLunarMonthly = isMonthly && sched.calendarType === 'lunar';
+            const baseMonthlyStatus = isMonthly ? getMonthlyReminderStatus(rem, nowTick, false) : null;
+            const currentMonthKey = baseMonthlyStatus
+              ? baseMonthlyStatus.monthKey
+              : `${nowParts.year}-${String(nowParts.month).padStart(2, '0')}`;
             const currentMonthLocalRecord = isMonthly
               ? monthlyCompletions[rem.id]?.[currentMonthKey]
               : undefined;
             const monthlyStatus = isMonthly
               ? getMonthlyReminderStatus(rem, nowTick, Boolean(currentMonthLocalRecord))
               : null;
-            const effectiveDayThisMonth = isMonthly
-              ? getEffectiveDayInMonth(nowParts.year, nowParts.month, sched.monthDay)
-              : 1;
+            const effectiveDayThisMonth =
+              isMonthly && !isLunarMonthly
+                ? getEffectiveDayInMonth(nowParts.year, nowParts.month, sched.monthDay)
+                : monthlyStatus?.effectiveDay ?? sched.monthDay;
+            const targetDisplaySolar = monthlyStatus
+              ? monthlyStatus.state === 'completed'
+                ? monthlyStatus.nextSolarDate
+                : monthlyStatus.currentSolarDate
+              : null;
+            const targetSolarStr = targetDisplaySolar
+              ? `${String(targetDisplaySolar.day).padStart(2, '0')}/${String(
+                  targetDisplaySolar.month
+                ).padStart(2, '0')}/${targetDisplaySolar.year}`
+              : '';
+            const lunarCompletedLabel =
+              isLunarMonthly && monthlyStatus?.currentLunar
+                ? `T${monthlyStatus.currentLunar.month}${
+                    monthlyStatus.currentLunar.isLeap ? 'N' : ''
+                  } ÂL`
+                : `T${nowParts.month}`;
             const isHighlighted = highlightedId === rem.id;
             const isHistoryOpen = Boolean(expandedHistoryIds[rem.id]);
 
@@ -1165,14 +1312,25 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
               ? 'Đang tắt'
               : isMonthly && monthlyStatus
               ? monthlyStatus.state === 'completed'
-                ? `Đã xong ${formatMonthKeyLabel(monthlyStatus.monthKey)}`
+                ? isLunarMonthly
+                  ? `Đã xong ${lunarCompletedLabel}`
+                  : `Đã xong ${formatMonthKeyLabel(monthlyStatus.monthKey)}`
                 : monthlyStatus.state === 'overdue'
                 ? `Quá hạn ${monthlyStatus.daysOverdue} ngày · không báo nữa`
                 : monthlyStatus.state === 'due_today'
                 ? nextPush && nextPush.kind === 'due' && nextPush.occKey === monthlyStatus.currentOccKey
                   ? `Hôm nay · ${getNextPushLabel(nextPush, nowTick)}`
                   : 'Đến hạn hôm nay'
-                : `Còn ${monthlyStatus.daysUntilDue} ngày (${String(monthlyStatus.effectiveDay).padStart(2, '0')}/${String(nowParts.month).padStart(2, '0')})`
+                : isLunarMonthly && monthlyStatus.currentLunar
+                ? `Còn ${monthlyStatus.daysUntilDue} ngày (${String(
+                    monthlyStatus.currentSolarDate.day
+                  ).padStart(2, '0')}/${String(monthlyStatus.currentSolarDate.month).padStart(
+                    2,
+                    '0'
+                  )} DL)`
+                : `Còn ${monthlyStatus.daysUntilDue} ngày (${String(
+                    monthlyStatus.effectiveDay
+                  ).padStart(2, '0')}/${String(nowParts.month).padStart(2, '0')})`
               : nextPush
               ? getNextPushLabel(nextPush, nowTick)
               : 'Chưa chọn ngày';
@@ -1188,7 +1346,7 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
                 ref={(el) => {
                   cardRefs.current[rem.id] = el;
                 }}
-                className={`bg-white rounded-xl border p-3.5 shadow-2xs transition-all space-y-2 ${
+                className={`scroll-mt-20 bg-white rounded-xl border p-3.5 shadow-2xs transition-all space-y-2 ${
                   isHighlighted
                     ? 'ring-2 ring-[#E85627] border-[#E85627] bg-[#FFF8F5]/40'
                     : !rem.enabled
@@ -1217,7 +1375,7 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
                         <div className="inline-flex items-center gap-1">
                           <span className="inline-flex items-center gap-1 h-7 px-2.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-bold whitespace-nowrap">
                             <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                            <span>Đã xong T{nowParts.month}</span>
+                            <span>Đã xong {isLunarMonthly ? lunarCompletedLabel : `T${nowParts.month}`}</span>
                           </span>
                           <button
                             type="button"
@@ -1382,14 +1540,32 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
 
                   {/* Schedule Strip */}
                   {isMonthly ? (
-                    <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold">
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#FFF3EE] text-[#C94218]">
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md ${
+                          isLunarMonthly
+                            ? 'bg-amber-50 text-amber-800 border border-amber-200/80'
+                            : 'bg-[#FFF3EE] text-[#C94218]'
+                        }`}
+                      >
                         <CalendarDays className="w-3 h-3" />
-                        Hàng tháng · Ngày {sched.monthDay}
-                        {effectiveDayThisMonth !== sched.monthDay
+                        {isLunarMonthly
+                          ? `Âm lịch · Ngày ${sched.monthDay}`
+                          : `Dương lịch · Ngày ${sched.monthDay}`}
+                        {!isLunarMonthly && effectiveDayThisMonth !== sched.monthDay
                           ? ` (tháng ${nowParts.month}: ngày ${effectiveDayThisMonth})`
                           : ''}
+                        {isLunarMonthly &&
+                        monthlyStatus?.currentLunar &&
+                        monthlyStatus.currentLunar.day !== sched.monthDay
+                          ? ` (tháng này: ${monthlyStatus.currentLunar.day} ÂL)`
+                          : ''}
                       </span>
+                      {isLunarMonthly && targetSolarStr && (
+                        <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 font-mono-num">
+                          DL: {targetSolarStr}
+                        </span>
+                      )}
                     </div>
                   ) : (
                     <div className="flex items-center gap-1 flex-wrap">

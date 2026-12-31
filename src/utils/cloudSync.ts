@@ -476,9 +476,16 @@ export const remindersCodec: CollectionCodec<ReminderItem> = {
     const isMonthly = repeat === 'monthly';
     const rawRemindAt = clampNonEmptyStr(item.remindAt, 40, '09:00');
     const parsedMonthly = parseMonthlyRemindAt(rawRemindAt);
+    const calendarType = isMonthly
+      ? item.calendarType === 'lunar' || parsedMonthly?.calendarType === 'lunar'
+        ? 'lunar'
+        : 'solar'
+      : 'solar';
     const resolvedTime = parsedMonthly ? parsedMonthly.timeStr : normalizeTimeHHMM(rawRemindAt, '09:00');
-    const monthDay = clampMonthDay(item.monthDay ?? parsedMonthly?.monthDay ?? 1, 1);
-    const remindAt = isMonthly ? encodeMonthlyRemindAt(monthDay, resolvedTime) : rawRemindAt;
+    const monthDay = clampMonthDay(item.monthDay ?? parsedMonthly?.monthDay ?? 1, 1, calendarType);
+    const remindAt = isMonthly
+      ? encodeMonthlyRemindAt(monthDay, resolvedTime, calendarType)
+      : rawRemindAt;
     const weekdays = isMonthly
       ? [0]
       : normalizeWeekdays(item.weekdays, rawRemindAt).slice(0, 7);
@@ -514,8 +521,11 @@ export const remindersCodec: CollectionCodec<ReminderItem> = {
     const parsedMonthly = parseMonthlyRemindAt(rawRemindAt);
     const isMonthly = rawRepeat === 'monthly' || Boolean(parsedMonthly);
     const repeat: ReminderRepeat = isMonthly ? 'monthly' : rawRepeat;
+    const calendarType = isMonthly ? (parsedMonthly?.calendarType ?? 'solar') : undefined;
     const remindAt = parsedMonthly ? parsedMonthly.timeStr : rawRemindAt;
-    const monthDay = isMonthly ? clampMonthDay(parsedMonthly?.monthDay ?? 1, 1) : undefined;
+    const monthDay = isMonthly
+      ? clampMonthDay(parsedMonthly?.monthDay ?? 1, 1, calendarType ?? 'solar')
+      : undefined;
     const note = clampStr(data.note, 500, '');
     const lastNotifiedFor = clampStr(data.lastNotifiedFor, 40, '');
     const timezone = clampStr(data.timezone, 64, '');
@@ -532,6 +542,7 @@ export const remindersCodec: CollectionCodec<ReminderItem> = {
       repeatAfterMinutes,
       weekdays,
       ...(monthDay ? { monthDay } : {}),
+      ...(calendarType ? { calendarType } : {}),
       ...(timezone ? { timezone } : {}),
       repeat,
       enabled: Boolean(data.enabled),

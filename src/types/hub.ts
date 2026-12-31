@@ -37,16 +37,18 @@ export interface CalendarEventItem {
 }
 
 export type ReminderRepeat = 'none' | 'weekly' | 'monthly' | 'yearly';
+export type ReminderCalendarType = 'solar' | 'lunar';
 
 export interface ReminderItem {
   id: string;
   title: string;
   note?: string;
-  remindAt: string; // "HH:mm" in `timezone` (monthly encodes "M05@09:00" in cloud; legacy "YYYY-MM-DDTHH:mm" also supported)
+  remindAt: string; // "HH:mm" in `timezone` (monthly encodes "M05@09:00" solar or "L15@09:00" lunar in cloud; legacy "YYYY-MM-DDTHH:mm" also supported)
   leadMinutes: number; // 0 = no pre-alert
   repeatAfterMinutes?: number; // 0 = disabled, 1..60 = re-push every N min up to 1h (weekly only)
   weekdays?: number[]; // 0=CN, 1=T2..6=T7
-  monthDay?: number; // 1..31 for monthly reminders
+  monthDay?: number; // 1..31 for solar monthly, 1..30 for lunar monthly
+  calendarType?: ReminderCalendarType; // 'solar' (default) | 'lunar' for monthly reminders
   timezone?: string; // IANA timezone e.g. "Asia/Ho_Chi_Minh"
   repeat: ReminderRepeat;
   enabled: boolean;
@@ -58,7 +60,8 @@ export interface ReminderItem {
 export interface MonthlyPresetItem {
   id: string;
   title: string;
-  monthDay: number; // 1..31
+  monthDay: number; // 1..31 (solar) or 1..30 (lunar)
+  calendarType?: ReminderCalendarType; // 'solar' (default) | 'lunar'
   remindAt: string; // "HH:mm"
   defaultAmount?: number; // Optional suggested VND amount
   note?: string;
