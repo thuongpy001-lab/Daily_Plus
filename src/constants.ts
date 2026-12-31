@@ -77,6 +77,10 @@ export const TET_EMBLEM_URL = '/assets/tet2027/tet-2027-emblem.jpg';
 export const TET_CHIBI_BANNER_URL = '/assets/tet2027/tet-chibi-banner.jpg';
 export const TET_CHIBI_LOGIN_BG_URL = '/assets/tet2027/tet-chibi-login-bg.jpg';
 export const TET_CHIBI_EMBLEM_URL = '/assets/tet2027/tet-chibi-emblem.jpg';
+export const TET_NORTH_BUDGET_BANNER_URL = '/assets/tet2027/tet-north-budget.jpg';
+export const TET_NORTH_HUB_BANNER_URL = '/assets/tet2027/tet-north-hub.jpg';
+export const TET_NORTH_SETTINGS_BANNER_URL = '/assets/tet2027/tet-north-settings.jpg';
+export const TET_NORTH_HISTORY_BANNER_URL = '/assets/tet2027/tet-north-history.jpg';
 
 export const STORAGE_KEYS = {
   SETTINGS: 'qltc_settings_v1',

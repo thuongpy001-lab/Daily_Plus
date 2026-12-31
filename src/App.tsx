@@ -18,7 +18,13 @@ import { HubNavigationRequest, PersonalHubTab } from './components/hub/PersonalH
 import { LoginScreen } from './components/LoginScreen';
 import { PreLoginSplash } from './components/PreLoginSplash';
 import { AuthErrorKind } from './components/AuthErrorNotice';
-import { TetBanner, TetBlossomPetals } from './components/TetDecorations';
+import {
+  TetBanner,
+  TetBlossomPetals,
+  TetCornerMotifs,
+  TetFooterBlessing,
+  TetSectionBanner,
+} from './components/TetDecorations';
 import {
   AppTheme,
   applyAppTheme,
@@ -1457,6 +1463,7 @@ export default function App() {
           />
         ) : (
           <div className="min-h-screen bg-[var(--canvas-bg)] text-slate-800 flex flex-col antialiased">
+            <TetCornerMotifs theme={appTheme} />
             <TetBlossomPetals enabled={tetPetalsEnabled} theme={appTheme} />
             {/* Top Navigation Header */}
       <Header
@@ -1548,7 +1555,15 @@ export default function App() {
               animate={{ opacity: 1, x: 0 }}
               exit={{ opacity: 0, x: 12 }}
               transition={{ duration: 0.16 }}
+              className="space-y-4"
             >
+              {isTetTheme(appTheme) && !tetBannerDismissed && (
+                <TetSectionBanner
+                  variant="history"
+                  theme={appTheme}
+                  onDismiss={() => handleChangeTetBannerDismissed(true)}
+                />
+              )}
               <HistoryTab
                 mode="full"
                 records={records}
@@ -1574,7 +1589,15 @@ export default function App() {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -6 }}
               transition={{ duration: 0.15 }}
+              className="space-y-4"
             >
+              {isTetTheme(appTheme) && !tetBannerDismissed && (
+                <TetSectionBanner
+                  variant="budget"
+                  theme={appTheme}
+                  onDismiss={() => handleChangeTetBannerDismissed(true)}
+                />
+              )}
               <BudgetTab
                 externalTickets={budgetSessions}
                 onTicketsChange={setBudgetSessions}
@@ -1589,7 +1612,15 @@ export default function App() {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -6 }}
               transition={{ duration: 0.15 }}
+              className="space-y-4"
             >
+              {isTetTheme(appTheme) && !tetBannerDismissed && (
+                <TetSectionBanner
+                  variant="hub"
+                  theme={appTheme}
+                  onDismiss={() => handleChangeTetBannerDismissed(true)}
+                />
+              )}
               <PersonalHubTab
                 hubData={hubData}
                 onUpdateHubData={updateHubData}
@@ -1609,7 +1640,15 @@ export default function App() {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -6 }}
               transition={{ duration: 0.15 }}
+              className="space-y-4"
             >
+              {isTetTheme(appTheme) && !tetBannerDismissed && (
+                <TetSectionBanner
+                  variant="settings"
+                  theme={appTheme}
+                  onDismiss={() => handleChangeTetBannerDismissed(true)}
+                />
+              )}
               <SettingsTab
                 settings={settings}
                 onSaveSettings={handleUpdateSettings}
@@ -1642,6 +1681,7 @@ export default function App() {
             </motion.div>
           )}
         </AnimatePresence>
+        <TetFooterBlessing theme={appTheme} />
       </main>
 
       {/* Quick floating calculator button (Chia quỹ & Ngân sách only) */}

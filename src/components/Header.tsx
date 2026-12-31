@@ -35,26 +35,58 @@ export const Header: React.FC<HeaderProps> = ({
     >
       {isTet && (
         <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
-          <div className="absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-transparent via-[#F5CC65]/70 to-transparent" />
+          <div className="absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-transparent via-[#F5CC65]/75 to-transparent" />
+          {/* Left: Nhánh hoa đào Nhật Tân */}
           <svg
-            viewBox="0 0 120 48"
-            className={`absolute left-0 top-0 h-full w-auto ${isChibi ? 'opacity-[0.26]' : 'opacity-[0.18]'}`}
+            viewBox="0 0 150 56"
+            className={`absolute left-0 top-0 h-full w-auto ${isChibi ? 'opacity-[0.34]' : 'opacity-[0.26]'}`}
             fill="none"
           >
-            <circle cx="14" cy="10" r="3" fill="#F5CC65" />
-            <circle cx="24" cy="18" r="2.2" fill="#F5CC65" />
-            <circle cx="8" cy="24" r="2" fill="#F59BAE" />
-            <path d="M-4 4 C14 14, 30 10, 48 22" stroke="#F5CC65" strokeWidth="1" />
+            <path d="M-4 4 C18 16, 40 12, 68 28 C82 36, 98 34, 114 42" stroke="#F6C992" strokeWidth="1.35" strokeLinecap="round" />
+            <path d="M28 14 C36 22, 42 32, 46 42" stroke="#F6C992" strokeWidth="1" strokeLinecap="round" />
+            <g transform="translate(20 13)">
+              <circle cx="0" cy="-4.5" r="3.2" fill="#F8A8BC" />
+              <circle cx="4.3" cy="-1.4" r="3.2" fill="#F8A8BC" />
+              <circle cx="2.7" cy="3.6" r="3.2" fill="#F8A8BC" />
+              <circle cx="-2.7" cy="3.6" r="3.2" fill="#F8A8BC" />
+              <circle cx="-4.3" cy="-1.4" r="3.2" fill="#F8A8BC" />
+              <circle cx="0" cy="0" r="1.8" fill="#FFE082" />
+            </g>
+            <g transform="translate(56 21) scale(0.8)">
+              <circle cx="0" cy="-4.5" r="3.2" fill="#FBC0CF" />
+              <circle cx="4.3" cy="-1.4" r="3.2" fill="#FBC0CF" />
+              <circle cx="2.7" cy="3.6" r="3.2" fill="#FBC0CF" />
+              <circle cx="-2.7" cy="3.6" r="3.2" fill="#FBC0CF" />
+              <circle cx="-4.3" cy="-1.4" r="3.2" fill="#FBC0CF" />
+              <circle cx="0" cy="0" r="1.8" fill="#FFE082" />
+            </g>
+            <g transform="translate(45 40) scale(0.62)">
+              <circle cx="0" cy="-4.5" r="3.2" fill="#F8A8BC" />
+              <circle cx="4.3" cy="-1.4" r="3.2" fill="#F8A8BC" />
+              <circle cx="2.7" cy="3.6" r="3.2" fill="#F8A8BC" />
+              <circle cx="-2.7" cy="3.6" r="3.2" fill="#F8A8BC" />
+              <circle cx="-4.3" cy="-1.4" r="3.2" fill="#F8A8BC" />
+              <circle cx="0" cy="0" r="1.8" fill="#FFE082" />
+            </g>
+            <circle cx="88" cy="33" r="2.2" fill="#FBC0CF" />
+            <circle cx="104" cy="38" r="1.8" fill="#F8A8BC" />
           </svg>
+          {/* Right: Nhánh quất vàng cảnh */}
           <svg
-            viewBox="0 0 120 48"
-            className={`absolute right-0 top-0 h-full w-auto ${isChibi ? 'opacity-[0.26]' : 'opacity-[0.18]'}`}
+            viewBox="0 0 150 56"
+            className={`absolute right-0 top-0 h-full w-auto ${isChibi ? 'opacity-[0.34]' : 'opacity-[0.26]'}`}
             fill="none"
           >
-            <circle cx="106" cy="12" r="3" fill="#F59BAE" />
-            <circle cx="94" cy="22" r="2.2" fill="#F5CC65" />
-            <circle cx="112" cy="28" r="2" fill="#F5CC65" />
-            <path d="M124 6 C106 16, 92 14, 74 26" stroke="#F5CC65" strokeWidth="1" />
+            <path d="M154 6 C130 16, 108 14, 84 28 C70 36, 56 38, 42 44" stroke="#F6C992" strokeWidth="1.25" strokeLinecap="round" />
+            <ellipse cx="122" cy="14" rx="5.5" ry="2.6" transform="rotate(-24 122 14)" fill="#5AA36B" />
+            <ellipse cx="102" cy="24" rx="5.2" ry="2.5" transform="rotate(28 102 24)" fill="#4D945E" />
+            <ellipse cx="78" cy="31" rx="4.6" ry="2.2" transform="rotate(-18 78 31)" fill="#5AA36B" />
+            <circle cx="132" cy="21" r="4.6" fill="#F79B26" />
+            <circle cx="130.6" cy="19.6" r="1.1" fill="#FFD98A" />
+            <circle cx="114" cy="27" r="4.1" fill="#FFA82E" />
+            <circle cx="112.8" cy="25.8" r="0.95" fill="#FFE29E" />
+            <circle cx="94" cy="31" r="3.6" fill="#F79B26" />
+            <circle cx="125" cy="36" r="3.2" fill="#F5B238" />
           </svg>
         </div>
       )}

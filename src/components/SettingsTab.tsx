@@ -681,10 +681,10 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                       >
                         <div>
                           <div className="text-xs font-semibold text-slate-800">
-                            Thiệp đếm ngược Tết ở màn Chia Quỹ
+                            Thiệp Tết vui nhộn trên mọi màn hình
                           </div>
                           <div className="text-[11px] text-slate-500">
-                            Hiện ngày Âm lịch &amp; số ngày đến Mùng 1
+                            Bánh chưng, cây đào, cây quất &amp; đếm ngược Tết
                           </div>
                         </div>
                         <span

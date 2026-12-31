@@ -467,7 +467,8 @@ async function deleteSheetRow(
           sheetId,
           majorDimension: 'ROWS',
           startIndex: rowNumber1Based,
-          endIndex: rowNumber1Based + 1,
+          // Lark Sheets v2 DELETE /dimension_range uses inclusive 1-based bounds
+          endIndex: rowNumber1Based,
         },
       }),
     }
