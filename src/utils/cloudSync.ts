@@ -29,6 +29,7 @@ import {
   AllocationRecord,
   AppSettings,
   BudgetSession,
+  DebtFund,
   FundAllocationResult,
   FundRule,
 } from '../types';
@@ -329,6 +330,60 @@ export const budgetSessionsCodec: CollectionCodec<BudgetSession> = {
           id: clampNonEmptyStr(e.id, 64, `e_${Date.now()}`),
           amount: clampNum(e.amount, 0, MAX_NUM, 0),
           detail: detailStr || undefined,
+          createdAt: clampStr(e.createdAt, 64, nowIso),
+        };
+      }),
+      createdAt: clampStr(data.clientCreatedAt, 64, nowIso),
+      updatedAt: clampStr(data.clientUpdatedAt, 64, nowIso),
+    };
+  },
+};
+
+export const debtFundsCodec: CollectionCodec<DebtFund> = {
+  name: 'debtFunds',
+  serialize: (fund) => {
+    const nowIso = new Date().toISOString();
+    const entries = (Array.isArray(fund.entries) ? fund.entries : [])
+      .slice(0, 300)
+      .map((entry) =>
+        deepClean({
+          id: clampNonEmptyStr(entry.id, 64, `d_${Date.now()}`),
+          amount: clampNum(entry.amount, 0, MAX_NUM, 0),
+          detail: clampStr(entry.detail, 300, ''),
+          paid: Boolean(entry.paid),
+          createdAt: clampStr(entry.createdAt, 64, nowIso),
+        })
+      );
+    return {
+      createOnly: {
+        clientCreatedAt: clampStr(fund.createdAt, 64, nowIso),
+      },
+      mutable: {
+        title: clampNonEmptyStr(fund.title, 160, 'Quỹ nợ'),
+        fundDate: sanitizeIsoDate(fund.fundDate),
+        note: clampStr(fund.note, 500, ''),
+        entries,
+        clientUpdatedAt: clampStr(fund.updatedAt, 64, nowIso),
+      },
+    };
+  },
+  deserialize: (id, data) => {
+    const nowIso = new Date().toISOString();
+    const rawEntries = Array.isArray(data.entries) ? data.entries : [];
+    const noteStr = clampStr(data.note, 500, '');
+    return {
+      id,
+      title: clampNonEmptyStr(data.title, 160, 'Quỹ nợ'),
+      fundDate: sanitizeIsoDate(data.fundDate),
+      ...(noteStr ? { note: noteStr } : {}),
+      entries: rawEntries.map((raw) => {
+        const e = (raw || {}) as Record<string, unknown>;
+        const detailStr = clampStr(e.detail, 300, '');
+        return {
+          id: clampNonEmptyStr(e.id, 64, `d_${Date.now()}`),
+          amount: clampNum(e.amount, 0, MAX_NUM, 0),
+          ...(detailStr ? { detail: detailStr } : {}),
+          ...(e.paid ? { paid: true } : {}),
           createdAt: clampStr(e.createdAt, 64, nowIso),
         };
       }),

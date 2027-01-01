@@ -185,6 +185,46 @@
         "updatedAt"
       ]
     },
+    "DebtFund": {
+      "title": "DebtFund",
+      "description": "A personal debt fund containing bounded debt entries with paid status.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "fundDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "note": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "entries": {
+          "type": "array",
+          "description": "Bounded list (max 300) of debt entry objects."
+        },
+        "clientCreatedAt": { "type": "string", "minLength": 0, "maxLength": 64 },
+        "clientUpdatedAt": { "type": "string", "minLength": 0, "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "fundDate",
+        "note",
+        "entries",
+        "clientCreatedAt",
+        "clientUpdatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
     "NoteItem": {
       "title": "NoteItem",
       "description": "A personal note or checklist item in Kho ca nhan.",
@@ -393,6 +433,10 @@
     "/users/{userId}/budgetSessions/{sessionId}": {
       "schema": { "$ref": "#/entities/BudgetSession" },
       "description": "Owner-only budget spending tickets (images kept locally)."
+    },
+    "/users/{userId}/debtFunds/{fundId}": {
+      "schema": { "$ref": "#/entities/DebtFund" },
+      "description": "Owner-only personal debt funds and entries."
     },
     "/users/{userId}/notes/{noteId}": {
       "schema": { "$ref": "#/entities/NoteItem" },

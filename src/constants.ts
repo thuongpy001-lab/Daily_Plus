@@ -99,4 +99,5 @@ export const STORAGE_KEYS = {
   APP_THEME: 'qltc_app_theme_v1',
   TET_PETALS: 'qltc_tet_petals_v1',
   TET_BANNER_DISMISSED: 'qltc_tet_banner_dismissed_v1',
+  DEBT_FUNDS: 'qltc_debt_funds_v1',
 };

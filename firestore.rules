@@ -159,6 +159,28 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidDebtFund(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'fundDate', 'note',
+          'entries', 'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'title', 'fundDate', 'note',
+          'entries', 'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == userId &&
+        data.ownerId == request.auth.uid &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        isValidIsoDate(data.fundDate) &&
+        data.note is string && data.note.size() <= 500 &&
+        isValidMapList(data.entries, 300) &&
+        data.clientCreatedAt is string && data.clientCreatedAt.size() <= 64 &&
+        data.clientUpdatedAt is string && data.clientUpdatedAt.size() <= 64 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     function isValidNoteItem(data, userId) {
       return data.keys().hasAll([
           'ownerId', 'title', 'type', 'content', 'checklist', 'color',
@@ -360,6 +382,26 @@ service cloud.firestore {
           ) &&
           parentUserOwned(userId);
         allow delete: if isVerifiedOwner(userId) && isValidId(sessionId) && existing().ownerId == request.auth.uid && parentUserOwned(userId);
+      }
+
+      match /debtFunds/{fundId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(fundId) && existing().ownerId == request.auth.uid && parentUserOwned(userId);
+        allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid && parentUserOwned(userId);
+        allow create: if isVerifiedOwner(userId) &&
+          isValidId(fundId) &&
+          isValidDebtFund(incoming(), userId) &&
+          isValidCreateTimestamps(incoming()) &&
+          parentUserOwned(userId);
+        allow update: if isVerifiedOwner(userId) &&
+          isValidId(fundId) &&
+          isValidDebtFund(incoming(), userId) &&
+          incoming().ownerId == existing().ownerId &&
+          isValidUpdateTimestamps() &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'fundDate', 'note', 'entries', 'clientUpdatedAt', 'updatedAt'
+          ]) &&
+          parentUserOwned(userId);
+        allow delete: if isVerifiedOwner(userId) && isValidId(fundId) && existing().ownerId == request.auth.uid && parentUserOwned(userId);
       }
 
       match /notes/{noteId} {

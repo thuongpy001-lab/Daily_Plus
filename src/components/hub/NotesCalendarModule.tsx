@@ -18,6 +18,8 @@ import {
   CalendarPlus,
   Edit3,
   AlertTriangle,
+  CheckCircle2,
+  Save,
   X,
 } from 'lucide-react';
 import {
@@ -113,6 +115,27 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
   const skipEditBlurRef = useRef(false);
   const addingInputRef = useRef<HTMLInputElement | null>(null);
   const editingInputRef = useRef<HTMLInputElement | null>(null);
+  const [saveToast, setSaveToast] = useState<string | null>(null);
+  const saveToastTimerRef = useRef<number | null>(null);
+
+  const showSaveToast = (message: string) => {
+    setSaveToast(message);
+    if (saveToastTimerRef.current) {
+      window.clearTimeout(saveToastTimerRef.current);
+    }
+    saveToastTimerRef.current = window.setTimeout(() => {
+      setSaveToast(null);
+      saveToastTimerRef.current = null;
+    }, 2400);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (saveToastTimerRef.current) {
+        window.clearTimeout(saveToastTimerRef.current);
+      }
+    };
+  }, []);
 
   const applyNotesUpdate = (updater: (current: NoteItem[]) => NoteItem[] | null) => {
     const next = updater(notesRef.current);
@@ -294,15 +317,26 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
 
   const flushInlineDraftsRef = useRef(flushInlineChecklistDrafts);
   flushInlineDraftsRef.current = flushInlineChecklistDrafts;
+  const saveModalDraftRef = useRef<(opts: { close: boolean; notify?: boolean }) => void>(() => {});
+  const showNoteFormRef = useRef(showNoteForm);
+  showNoteFormRef.current = showNoteForm;
+  const pinPromptRef = useRef(pinPrompt);
+  pinPromptRef.current = pinPrompt;
 
   useEffect(() => {
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'hidden') {
         flushInlineDraftsRef.current();
+        if (showNoteFormRef.current && !pinPromptRef.current) {
+          saveModalDraftRef.current({ close: false, notify: false });
+        }
       }
     };
     const handlePageHide = () => {
       flushInlineDraftsRef.current();
+      if (showNoteFormRef.current && !pinPromptRef.current) {
+        saveModalDraftRef.current({ close: false, notify: false });
+      }
     };
     document.addEventListener('visibilitychange', handleVisibilityChange);
     window.addEventListener('pagehide', handlePageHide);
@@ -336,7 +370,7 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
     if (!showNoteForm) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !pinPrompt) {
-        setShowNoteForm(false);
+        saveModalDraftRef.current({ close: true, notify: true });
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -425,36 +459,70 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
     setShowNoteForm(true);
   };
 
-  const handleSaveNote = (e: React.FormEvent) => {
-    e.preventDefault();
+  const persistNoteDraft = (opts: { close: boolean; notify?: boolean; requireContent?: boolean }) => {
+    const trimmedTitle = noteTitle.trim();
+    const cleanedChecklist = noteChecklist
+      .map((c) => ({ ...c, text: c.text.trim() }))
+      .filter((c) => c.text !== '');
+    const hasContent =
+      Boolean(trimmedTitle) ||
+      Boolean(noteContent.trim()) ||
+      cleanedChecklist.length > 0;
+
     if (noteLocked && !pinHash) {
-      setPinPrompt({ mode: 'create-pin' });
+      if (opts.close) {
+        setPinPrompt({ mode: 'create-pin' });
+      }
       return;
     }
+
+    if (!editingNoteId && !hasContent) {
+      if (opts.close) {
+        resetNoteForm();
+      }
+      return;
+    }
+
     const now = new Date().toISOString();
-    const cleanedChecklist = noteChecklist.filter((c) => c.text.trim() !== '');
+    let didMutate = false;
+
     if (editingNoteId) {
-      onUpdateNotes(
-        notes.map((n) =>
-          n.id === editingNoteId
-            ? {
-                ...n,
-                title: noteTitle.trim(),
-                type: noteType,
-                content: noteContent,
-                checklist: cleanedChecklist,
-                color: noteColor,
-                pinned: notePinned,
-                locked: noteLocked,
-                updatedAt: now,
-              }
-            : n
-        )
-      );
+      const existing = notesRef.current.find((n) => n.id === editingNoteId);
+      const changed =
+        !existing ||
+        existing.title !== trimmedTitle ||
+        existing.type !== noteType ||
+        existing.content !== noteContent ||
+        existing.color !== noteColor ||
+        existing.pinned !== notePinned ||
+        existing.locked !== noteLocked ||
+        JSON.stringify(existing.checklist) !== JSON.stringify(cleanedChecklist);
+
+      if (changed) {
+        didMutate = true;
+        applyNotesUpdate((curr) =>
+          curr.map((n) =>
+            n.id === editingNoteId
+              ? {
+                  ...n,
+                  title: trimmedTitle,
+                  type: noteType,
+                  content: noteContent,
+                  checklist: cleanedChecklist,
+                  color: noteColor,
+                  pinned: notePinned,
+                  locked: noteLocked,
+                  updatedAt: now,
+                }
+              : n
+          )
+        );
+      }
     } else {
+      const newId = 'note_' + Date.now();
       const item: NoteItem = {
-        id: 'note_' + Date.now(),
-        title: noteTitle.trim(),
+        id: newId,
+        title: trimmedTitle,
         type: noteType,
         content: noteContent,
         checklist: cleanedChecklist,
@@ -464,9 +532,30 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
         createdAt: now,
         updatedAt: now,
       };
-      onUpdateNotes([item, ...notes]);
+      didMutate = true;
+      applyNotesUpdate((curr) => [item, ...curr]);
+      if (!opts.close) {
+        setEditingNoteId(newId);
+      }
     }
-    resetNoteForm();
+
+    if (opts.close) {
+      resetNoteForm();
+    }
+    if (opts.notify && didMutate) {
+      showSaveToast(noteType === 'checklist' ? 'Đã lưu checklist' : 'Đã lưu ghi chú');
+    }
+  };
+
+  saveModalDraftRef.current = persistNoteDraft;
+
+  const handleDismissNoteForm = () => {
+    persistNoteDraft({ close: true, notify: true });
+  };
+
+  const handleSaveNote = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    persistNoteDraft({ close: true, notify: true });
   };
 
   const toggleChecklistRowOnCard = (noteId: string, itemId: string) => {
@@ -679,6 +768,21 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
               {item.text}
             </button>
           )}
+          {isEditingThis && (
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                skipEditBlurRef.current = true;
+                commitEditingRow(note.id, item.id);
+              }}
+              aria-label="Lưu dòng"
+              title="Lưu dòng"
+              className="shrink-0 w-7 h-7 -my-px rounded-lg flex items-center justify-center text-emerald-600 hover:bg-emerald-50 cursor-pointer transition-colors [-webkit-tap-highlight-color:transparent]"
+            >
+              <Check className="w-4 h-4 stroke-[2.5]" />
+            </button>
+          )}
           <button
             type="button"
             onMouseDown={(e) => {
@@ -833,6 +937,19 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
                     <button
                       type="button"
                       onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        skipAddBlurRef.current = true;
+                        commitAddingRow(note.id, false);
+                      }}
+                      aria-label="Lưu dòng"
+                      title="Lưu dòng"
+                      className="shrink-0 w-7 h-7 -my-px rounded-lg flex items-center justify-center text-emerald-600 hover:bg-emerald-50 cursor-pointer transition-colors [-webkit-tap-highlight-color:transparent]"
+                    >
+                      <Check className="w-4 h-4 stroke-[2.5]" />
+                    </button>
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
                       onClick={cancelAddingRow}
                       aria-label="Hủy thêm dòng"
                       title="Hủy"
@@ -891,6 +1008,12 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
 
   return (
     <div className="space-y-4">
+      {saveToast && (
+        <div className="px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+          <span>{saveToast}</span>
+        </div>
+      )}
       {/* Sub-navigation (hidden on Level 2 Notes/Checklist view) */}
       {!isNotesExpanded && (
         <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl">
@@ -1111,7 +1234,7 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
             {showNoteForm && (
               <div
                 className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/55 backdrop-blur-xs p-0 sm:p-4"
-                onClick={resetNoteForm}
+                onClick={handleDismissNoteForm}
               >
                 <motion.div
                   initial={{ y: 40, opacity: 0 }}
@@ -1119,12 +1242,12 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
                   exit={{ y: 40, opacity: 0 }}
                   transition={{ duration: 0.16 }}
                   onClick={(e) => e.stopPropagation()}
-                  className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200 shadow-2xl p-4 pb-[max(20px,env(safe-area-inset-bottom))] flex flex-col max-h-[88vh]"
+                  className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200 shadow-2xl p-4 pb-[max(16px,env(safe-area-inset-bottom))] flex flex-col max-h-[90dvh]"
                 >
                   <div className="w-10 h-1.5 bg-slate-300 rounded-full mx-auto mb-3 sm:hidden shrink-0" />
 
                   <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100 shrink-0">
-                    <h3 className="text-base font-bold text-slate-900">
+                    <h3 className="text-base font-bold text-slate-900 truncate">
                       {editingNoteId
                         ? noteType === 'checklist'
                           ? 'Sửa checklist'
@@ -1133,19 +1256,34 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
                         ? 'Thêm checklist'
                         : 'Thêm ghi chú'}
                     </h3>
-                    <button
-                      type="button"
-                      onClick={resetNoteForm}
-                      aria-label="Đóng"
-                      className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-500 hover:bg-slate-100 cursor-pointer shrink-0"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleSaveNote()}
+                        className="h-9 px-3 rounded-xl bg-gradient-to-r from-brand-primary to-brand-secondary hover:from-brand-primary-hover hover:to-brand-secondary-hover text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer shadow-xs transition-all whitespace-nowrap"
+                      >
+                        <Save className="w-3.5 h-3.5" />
+                        <span>Lưu</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleDismissNoteForm}
+                        aria-label="Lưu và đóng"
+                        title="Lưu và đóng"
+                        className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-500 hover:bg-slate-100 cursor-pointer shrink-0"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
                   </div>
+
+                  <p className="text-[11px] text-slate-400 pt-2 shrink-0">
+                    Tự động lưu khi chạm ra ngoài · Bấm Hủy nếu không muốn lưu
+                  </p>
 
                   <form
                     onSubmit={handleSaveNote}
-                    className="flex flex-col min-h-0 flex-1 pt-3 space-y-3"
+                    className="flex flex-col min-h-0 flex-1 pt-2 space-y-3"
                   >
                     <div className="overflow-y-auto space-y-3 pr-0.5 flex-1">
                       <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl">

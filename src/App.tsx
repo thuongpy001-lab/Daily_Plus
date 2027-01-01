@@ -6,13 +6,14 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { onAuthStateChanged, User } from 'firebase/auth';
-import { AlertTriangle, X } from 'lucide-react';
+import { AlertTriangle, HandCoins, WalletCards, X } from 'lucide-react';
 import { Header, ActiveTab } from './components/Header';
 import { BottomNav } from './components/BottomNav';
 import { FloatingCalculator } from './components/CalculatorPopup';
 import { AllocateTab } from './components/AllocateTab';
 import { HistoryTab } from './components/HistoryTab';
 import { BudgetTab } from './components/BudgetTab';
+import { DebtFundTab } from './components/DebtFundTab';
 import { SettingsTab } from './components/SettingsTab';
 import { HubNavigationRequest, PersonalHubTab } from './components/hub/PersonalHubTab';
 import { LoginScreen } from './components/LoginScreen';
@@ -36,7 +37,7 @@ import {
   saveTetBannerDismissed,
   saveTetPetalsEnabled,
 } from './utils/theme';
-import { AppSettings, AllocationRecord, BudgetSession, FundRule } from './types';
+import { AppSettings, AllocationRecord, BudgetSession, DebtFund, FundRule } from './types';
 import { HubData, ReminderItem } from './types/hub';
 import { APP_LOGO_URL, DEFAULT_SETTINGS, STORAGE_KEYS } from './constants';
 import {
@@ -50,6 +51,7 @@ import {
   loadInitialBudgetTickets,
   persistBudgetTickets,
 } from './utils/budgetStorage';
+import { loadInitialDebtFunds, persistDebtFunds } from './utils/debtStorage';
 import { safeGetLocalStorage, safeSetLocalStorage } from './utils/imageUtils';
 import {
   AckedOccurrence,
@@ -85,6 +87,7 @@ import {
   CloudUserProfile,
   CollectionCodec,
   deadlinesCodec,
+  debtFundsCodec,
   docsCodec,
   ensureAndLoadUserProfile,
   eventsCodec,
@@ -387,8 +390,12 @@ export default function App() {
   // App data state
   const [settings, setSettings] = useState<AppSettings>(() => loadInitialSettings());
   const [records, setRecords] = useState<AllocationRecord[]>(() => loadInitialRecords());
+  const [budgetSection, setBudgetSection] = useState<'budget' | 'debt'>('budget');
   const [budgetSessions, setBudgetSessions] = useState<BudgetSession[]>(() =>
     loadInitialBudgetTickets()
+  );
+  const [debtFunds, setDebtFunds] = useState<DebtFund[]>(() =>
+    loadInitialDebtFunds()
   );
   const [hubData, setHubData] = useState<HubData>(() => loadHubData());
 
@@ -399,6 +406,8 @@ export default function App() {
   recordsRef.current = records;
   const budgetSessionsRef = useRef(budgetSessions);
   budgetSessionsRef.current = budgetSessions;
+  const debtFundsRef = useRef(debtFunds);
+  debtFundsRef.current = debtFunds;
   const hubDataRef = useRef(hubData);
   hubDataRef.current = hubData;
   const displayNameRef = useRef(displayName);
@@ -544,10 +553,11 @@ export default function App() {
           applyRemoteProfile(profile);
         }
 
-        // Load all 7 subcollections deterministically before attaching outgoing sync
+        // Load all 8 subcollections deterministically before attaching outgoing sync
         const [
           recRes,
           budgetRes,
+          debtRes,
           notesRes,
           deadlinesRes,
           eventsRes,
@@ -556,6 +566,7 @@ export default function App() {
         ] = await Promise.all([
           fetchUserCollection(uid, allocationRecordsCodec),
           fetchUserCollection(uid, budgetSessionsCodec),
+          fetchUserCollection(uid, debtFundsCodec),
           fetchUserCollection(uid, notesCodec),
           fetchUserCollection(uid, deadlinesCodec),
           fetchUserCollection(uid, eventsCodec),
@@ -567,6 +578,7 @@ export default function App() {
         syncedMapsRef.current = {
           allocationRecords: recRes.syncedMap,
           budgetSessions: budgetRes.syncedMap,
+          debtFunds: debtRes.syncedMap,
           notes: notesRes.syncedMap,
           deadlines: deadlinesRes.syncedMap,
           events: eventsRes.syncedMap,
@@ -588,6 +600,13 @@ export default function App() {
             budgetSessionsCodec,
             budgetSessionsRef.current,
             budgetRes.syncedMap,
+            handleQuotaHit
+          ),
+          uploadMissingCollectionItems(
+            uid,
+            debtFundsCodec,
+            debtFundsRef.current,
+            debtRes.syncedMap,
             handleQuotaHit
           ),
           uploadMissingCollectionItems(
@@ -634,6 +653,9 @@ export default function App() {
         const mergedBudgets = attachLocalBudgetImages(
           sortByUpdatedDesc(mergeRemoteAndLocal(budgetRes.items, budgetSessionsRef.current))
         );
+        const mergedDebts = sortByUpdatedDesc(
+          mergeRemoteAndLocal(debtRes.items, debtFundsRef.current)
+        );
         const mergedHub: HubData = {
           ...hubDataRef.current,
           brand: isNewUser ? hubDataRef.current.brand : profile.brand,
@@ -659,6 +681,9 @@ export default function App() {
 
         setBudgetSessions(mergedBudgets);
         persistBudgetTickets(mergedBudgets, true);
+
+        setDebtFunds(mergedDebts);
+        persistDebtFunds(mergedDebts);
 
         setHubData(mergedHub);
         saveHubData(mergedHub);
@@ -695,6 +720,18 @@ export default function App() {
               const withImages = attachLocalBudgetImages(sortByUpdatedDesc(items));
               setBudgetSessions(withImages);
               persistBudgetTickets(withImages, true);
+            },
+            handleSnapshotError
+          ),
+          subscribeUserCollection(
+            uid,
+            debtFundsCodec,
+            (items, nextMap) => {
+              if (cancelled || mapsEqual(syncedMapsRef.current.debtFunds, nextMap)) return;
+              syncedMapsRef.current.debtFunds = nextMap;
+              const sorted = sortByUpdatedDesc(items);
+              setDebtFunds(sorted);
+              persistDebtFunds(sorted);
             },
             handleSnapshotError
           ),
@@ -887,6 +924,10 @@ export default function App() {
   useEffect(() => {
     scheduleCollectionSync(budgetSessionsCodec, budgetSessions);
   }, [budgetSessions, scheduleCollectionSync]);
+
+  useEffect(() => {
+    scheduleCollectionSync(debtFundsCodec, debtFunds);
+  }, [debtFunds, scheduleCollectionSync]);
 
   useEffect(() => {
     scheduleCollectionSync(notesCodec, hubData.notes);
@@ -1416,6 +1457,7 @@ export default function App() {
       safeSetLocalStorage(STORAGE_KEYS.SETTINGS, '');
       safeSetLocalStorage(STORAGE_KEYS.HISTORY, '');
       safeSetLocalStorage(STORAGE_KEYS.BUDGET_SESSIONS, '');
+      safeSetLocalStorage(STORAGE_KEYS.DEBT_FUNDS, '');
       safeSetLocalStorage(HUB_STORAGE_KEY, '');
       safeSetLocalStorage(STORAGE_KEYS.USER_DISPLAY_NAME, '');
       safeSetLocalStorage(STORAGE_KEYS.USER_AVATAR, '');
@@ -1426,6 +1468,7 @@ export default function App() {
       setSettings(DEFAULT_SETTINGS);
       setRecords([]);
       setBudgetSessions([]);
+      setDebtFunds([]);
       setHubData(DEFAULT_HUB_DATA);
       setDisplayName('');
       setCustomAvatarUrl('');
@@ -1598,10 +1641,69 @@ export default function App() {
                   onDismiss={() => handleChangeTetBannerDismissed(true)}
                 />
               )}
-              <BudgetTab
-                externalTickets={budgetSessions}
-                onTicketsChange={setBudgetSessions}
-              />
+              <div
+                className="bg-white rounded-xl border border-slate-200 p-1.5 shadow-2xs grid grid-cols-2 gap-1.5"
+                role="tablist"
+                aria-label="Chọn Ngân sách hoặc Quỹ Nợ"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={budgetSection === 'budget'}
+                  onClick={() => setBudgetSection('budget')}
+                  className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-sm font-semibold transition-all cursor-pointer ${
+                    budgetSection === 'budget'
+                      ? 'bg-emerald-600 text-white shadow-sm'
+                      : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                  }`}
+                >
+                  <WalletCards className="w-4 h-4 shrink-0" />
+                  <span className="truncate">Ngân sách</span>
+                  <span
+                    className={`font-mono-num text-[11px] px-1.5 py-0.5 rounded-full leading-none ${
+                      budgetSection === 'budget'
+                        ? 'bg-white/20 text-white'
+                        : 'bg-slate-100 text-slate-600'
+                    }`}
+                  >
+                    {budgetSessions.length}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={budgetSection === 'debt'}
+                  onClick={() => setBudgetSection('debt')}
+                  className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-sm font-semibold transition-all cursor-pointer ${
+                    budgetSection === 'debt'
+                      ? 'bg-rose-600 text-white shadow-sm'
+                      : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                  }`}
+                >
+                  <HandCoins className="w-4 h-4 shrink-0" />
+                  <span className="truncate">Quỹ Nợ</span>
+                  <span
+                    className={`font-mono-num text-[11px] px-1.5 py-0.5 rounded-full leading-none ${
+                      budgetSection === 'debt'
+                        ? 'bg-white/20 text-white'
+                        : 'bg-slate-100 text-slate-600'
+                    }`}
+                  >
+                    {debtFunds.length}
+                  </span>
+                </button>
+              </div>
+              {budgetSection === 'budget' ? (
+                <BudgetTab
+                  externalTickets={budgetSessions}
+                  onTicketsChange={setBudgetSessions}
+                />
+              ) : (
+                <DebtFundTab
+                  externalFunds={debtFunds}
+                  onFundsChange={setDebtFunds}
+                />
+              )}
             </motion.div>
           )}
 

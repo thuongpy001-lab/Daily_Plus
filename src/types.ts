@@ -60,3 +60,21 @@ export interface BudgetSession {
   createdAt: string; // ISO string
   updatedAt: string; // ISO string
 }
+
+export interface DebtEntry {
+  id: string;
+  amount: number; // Exact integer VND, required > 0
+  detail?: string; // Nội dung khoản nợ
+  paid?: boolean; // Đã trả hay chưa
+  createdAt: string; // ISO string
+}
+
+export interface DebtFund {
+  id: string;
+  title: string; // Tên quỹ nợ
+  fundDate: string; // YYYY-MM-DD
+  note?: string; // Ghi chú ngắn
+  entries: DebtEntry[];
+  createdAt: string; // ISO string
+  updatedAt: string; // ISO string
+}
