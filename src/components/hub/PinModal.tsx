@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Lock, X, Delete } from 'lucide-react';
+import { ModalPortal } from '../FormActionBar';
 
 interface PinModalProps {
   title: string;
@@ -39,6 +40,7 @@ export const PinModal: React.FC<PinModalProps> = ({
   };
 
   return (
+    <ModalPortal>
     <div
       className="fixed inset-0 z-[70] bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
       onClick={(e) => {
@@ -124,5 +126,6 @@ export const PinModal: React.FC<PinModalProps> = ({
         </div>
       </div>
     </div>
+    </ModalPortal>
   );
 };

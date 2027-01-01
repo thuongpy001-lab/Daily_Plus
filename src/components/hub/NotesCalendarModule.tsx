@@ -19,9 +19,9 @@ import {
   Edit3,
   AlertTriangle,
   CheckCircle2,
-  Save,
   X,
 } from 'lucide-react';
+import { FormActionBar, ModalPortal } from '../FormActionBar';
 import {
   NoteItem,
   NoteColor,
@@ -1230,6 +1230,7 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
           )}
 
           {/* Create / Edit Note or Checklist Popup */}
+          <ModalPortal>
           <AnimatePresence>
             {showNoteForm && (
               <div
@@ -1242,44 +1243,34 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
                   exit={{ y: 40, opacity: 0 }}
                   transition={{ duration: 0.16 }}
                   onClick={(e) => e.stopPropagation()}
-                  className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200 shadow-2xl p-4 pb-[max(16px,env(safe-area-inset-bottom))] flex flex-col max-h-[90dvh]"
+                  className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200 shadow-2xl p-4 pb-[max(20px,env(safe-area-inset-bottom))] flex flex-col max-h-[90dvh]"
                 >
                   <div className="w-10 h-1.5 bg-slate-300 rounded-full mx-auto mb-3 sm:hidden shrink-0" />
 
                   <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100 shrink-0">
-                    <h3 className="text-base font-bold text-slate-900 truncate">
-                      {editingNoteId
-                        ? noteType === 'checklist'
-                          ? 'Sửa checklist'
-                          : 'Sửa ghi chú'
-                        : noteType === 'checklist'
-                        ? 'Thêm checklist'
-                        : 'Thêm ghi chú'}
-                    </h3>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => handleSaveNote()}
-                        className="h-9 px-3 rounded-xl bg-gradient-to-r from-brand-primary to-brand-secondary hover:from-brand-primary-hover hover:to-brand-secondary-hover text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer shadow-xs transition-all whitespace-nowrap"
-                      >
-                        <Save className="w-3.5 h-3.5" />
-                        <span>Lưu</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleDismissNoteForm}
-                        aria-label="Lưu và đóng"
-                        title="Lưu và đóng"
-                        className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-500 hover:bg-slate-100 cursor-pointer shrink-0"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
+                    <div className="min-w-0">
+                      <h3 className="text-base font-bold text-slate-900 truncate">
+                        {editingNoteId
+                          ? noteType === 'checklist'
+                            ? 'Sửa checklist'
+                            : 'Sửa ghi chú'
+                          : noteType === 'checklist'
+                          ? 'Thêm checklist'
+                          : 'Thêm ghi chú'}
+                      </h3>
+                      <p className="text-[11px] text-slate-400 mt-0.5 truncate">
+                        Tự động lưu khi chạm ra ngoài · Bấm Hủy để bỏ thay đổi
+                      </p>
                     </div>
+                    <button
+                      type="button"
+                      onClick={handleDismissNoteForm}
+                      aria-label="Đóng"
+                      className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-500 hover:bg-slate-100 cursor-pointer shrink-0"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
                   </div>
-
-                  <p className="text-[11px] text-slate-400 pt-2 shrink-0">
-                    Tự động lưu khi chạm ra ngoài · Bấm Hủy nếu không muốn lưu
-                  </p>
 
                   <form
                     onSubmit={handleSaveNote}
@@ -1454,26 +1445,17 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2 pt-3 border-t border-slate-100 shrink-0">
-                      <button
-                        type="button"
-                        onClick={resetNoteForm}
-                        className="flex-1 h-11 text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer transition-colors"
-                      >
-                        Hủy
-                      </button>
-                      <button
-                        type="submit"
-                        className="flex-1 h-11 text-sm font-bold text-white bg-gradient-to-r from-brand-primary to-brand-secondary hover:from-brand-primary-hover hover:to-brand-secondary-hover rounded-xl cursor-pointer shadow-xs transition-all"
-                      >
-                        Lưu
-                      </button>
-                    </div>
+                    <FormActionBar
+                      onCancel={resetNoteForm}
+                      saveLabel="Lưu"
+                      bordered
+                    />
                   </form>
                 </motion.div>
               </div>
             )}
           </AnimatePresence>
+          </ModalPortal>
         </>
       )}
 
@@ -1562,24 +1544,14 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
                 </div>
               )}
 
-              <div className="flex justify-end gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDlError(null);
-                    setShowDeadlineForm(false);
-                  }}
-                  className="h-11 px-4 text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer transition-colors"
-                >
-                  Hủy
-                </button>
-                <button
-                  type="submit"
-                  className="h-11 px-5 text-sm font-bold text-white bg-gradient-to-r from-brand-primary to-brand-secondary hover:from-brand-primary-hover hover:to-brand-secondary-hover rounded-xl cursor-pointer shadow-xs transition-all"
-                >
-                  Lưu Deadline
-                </button>
-              </div>
+              <FormActionBar
+                onCancel={() => {
+                  setDlError(null);
+                  setShowDeadlineForm(false);
+                }}
+                saveLabel="Lưu"
+                bordered
+              />
             </form>
           )}
 
@@ -1933,7 +1905,7 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
                 </div>
               )}
 
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <div className="space-y-3 pt-1">
                 <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer py-1">
                   <input
                     type="checkbox"
@@ -1943,24 +1915,14 @@ export const NotesCalendarModule: React.FC<NotesCalendarModuleProps> = ({
                   />
                   <span>Lặp hằng năm</span>
                 </label>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEvError(null);
-                      setShowEventForm(false);
-                    }}
-                    className="h-11 px-4 text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer transition-colors"
-                  >
-                    Hủy
-                  </button>
-                  <button
-                    type="submit"
-                    className="h-11 px-5 text-sm font-bold text-white bg-gradient-to-r from-brand-primary to-brand-secondary hover:from-brand-primary-hover hover:to-brand-secondary-hover rounded-xl cursor-pointer shadow-xs transition-all"
-                  >
-                    Lưu sự kiện
-                  </button>
-                </div>
+                <FormActionBar
+                  onCancel={() => {
+                    setEvError(null);
+                    setShowEventForm(false);
+                  }}
+                  saveLabel="Lưu"
+                  bordered
+                />
               </div>
             </form>
           )}

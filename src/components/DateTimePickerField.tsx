@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Calendar,
+  Check,
   Clock,
   ChevronDown,
   ChevronLeft,
@@ -507,40 +508,44 @@ export const DateTimePickerField: React.FC<DateTimePickerFieldProps> = ({
 
             {/* Footer Actions */}
             {mode === 'datetime' ? (
-              <div className="flex items-center gap-2 pt-2 border-t border-slate-100">
+              <div className="grid grid-cols-2 gap-2.5 pt-3 border-t border-slate-100 shrink-0">
                 {clearable && value ? (
                   <button
                     type="button"
                     onClick={handleClear}
-                    className="flex-1 h-11 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-sm font-semibold transition-colors cursor-pointer"
+                    className="h-11 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
                   >
-                    Xóa
+                    <X className="w-4 h-4 shrink-0 text-slate-500" />
+                    <span>Xóa</span>
                   </button>
                 ) : (
                   <button
                     type="button"
                     onClick={() => setOpen(false)}
-                    className="flex-1 h-11 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-sm font-semibold transition-colors cursor-pointer"
+                    className="h-11 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
                   >
-                    Hủy
+                    <X className="w-4 h-4 shrink-0 text-slate-500" />
+                    <span>Hủy</span>
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={handleConfirmDateTime}
-                  className="flex-1 h-11 bg-gradient-to-r from-brand-primary to-brand-secondary hover:from-brand-primary-hover hover:to-brand-secondary-hover text-white rounded-xl text-sm font-bold shadow-xs transition-all cursor-pointer"
+                  className="h-11 bg-gradient-to-r from-brand-primary to-brand-secondary hover:from-brand-primary-hover hover:to-brand-secondary-hover text-white rounded-xl text-sm font-bold shadow-xs inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
                 >
-                  Xong
+                  <Check className="w-4 h-4 shrink-0 stroke-[2.5]" />
+                  <span>Xong</span>
                 </button>
               </div>
             ) : clearable && value ? (
-              <div className="flex items-center gap-2 pt-2 border-t border-slate-100">
+              <div className="pt-3 border-t border-slate-100 shrink-0">
                 <button
                   type="button"
                   onClick={handleClear}
-                  className="flex-1 h-11 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-sm font-semibold transition-colors cursor-pointer"
+                  className="w-full h-11 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
                 >
-                  Xóa ngày
+                  <X className="w-4 h-4 shrink-0 text-slate-500" />
+                  <span>Xóa ngày</span>
                 </button>
               </div>
             ) : null}

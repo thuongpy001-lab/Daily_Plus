@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
+import { FormActionBar, ModalPortal } from './FormActionBar';
 import {
   ChevronRight,
   ChevronLeft,
@@ -1217,6 +1218,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
       </AnimatePresence>
 
       {/* Bottom Sheet Modals */}
+      <ModalPortal>
       <AnimatePresence>
         {activeModal && (
           <motion.div
@@ -1236,8 +1238,9 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
               exit={{ y: 50, opacity: 0 }}
               transition={{ duration: 0.2 }}
               onClick={(e) => e.stopPropagation()}
-              className="w-full sm:max-w-sm bg-white rounded-t-3xl sm:rounded-3xl p-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] shadow-2xl space-y-4"
+              className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200 p-4 pb-[max(20px,env(safe-area-inset-bottom))] shadow-2xl space-y-4 max-h-[90dvh] overflow-y-auto"
             >
+              <div className="w-10 h-1.5 bg-slate-300 rounded-full mx-auto -mt-1 sm:hidden shrink-0" />
               {/* Modal: Profile */}
               {activeModal === 'profile' && (
                 <form onSubmit={handleSaveProfile} className="space-y-4">
@@ -1312,13 +1315,13 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                     </div>
                   )}
 
-                  <button
-                    type="submit"
-                    disabled={isProcessingAvatar}
-                    className="w-full h-11 rounded-xl bg-gradient-to-r from-brand-primary to-brand-secondary text-white text-sm font-bold cursor-pointer disabled:opacity-60"
-                  >
-                    Lưu thay đổi
-                  </button>
+                  <FormActionBar
+                    onCancel={() => setActiveModal(null)}
+                    saveLabel="Lưu"
+                    saveDisabled={isProcessingAvatar}
+                    cancelDisabled={isProcessingAvatar}
+                    bordered
+                  />
                 </form>
               )}
 
@@ -1400,12 +1403,11 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                     />
                   </div>
 
-                  <button
-                    type="submit"
-                    className="w-full h-11 rounded-xl bg-gradient-to-r from-brand-primary to-brand-secondary text-white text-sm font-bold cursor-pointer"
-                  >
-                    Áp dụng
-                  </button>
+                  <FormActionBar
+                    onCancel={() => setActiveModal(null)}
+                    saveLabel="Lưu"
+                    bordered
+                  />
                 </form>
               )}
 
@@ -1503,25 +1505,14 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                         : 'Bạn sẽ quay lại màn hình đăng nhập. Dữ liệu hiện tại trên thiết bị này vẫn được giữ nguyên.'}
                     </p>
                   </div>
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <button
-                      type="button"
-                      onClick={() => setActiveModal(null)}
-                      disabled={isSigningOut}
-                      className="h-11 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold cursor-pointer"
-                    >
-                      Hủy
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void confirmSignOut()}
-                      disabled={isSigningOut}
-                      className="h-11 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
-                    >
-                      {isSigningOut && <Loader2 className="w-4 h-4 animate-spin" />}
-                      <span>Đăng xuất</span>
-                    </button>
-                  </div>
+                  <FormActionBar
+                    onCancel={() => setActiveModal(null)}
+                    saveType="button"
+                    onSave={() => void confirmSignOut()}
+                    saveLabel="Đăng xuất"
+                    saveVariant="danger"
+                    loading={isSigningOut}
+                  />
                 </div>
               )}
 
@@ -1536,22 +1527,12 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                       Tiền nhà và tỷ lệ 6 quỹ sẽ được đặt lại theo cấu hình ban đầu.
                     </p>
                   </div>
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <button
-                      type="button"
-                      onClick={() => setActiveModal(null)}
-                      className="h-11 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold cursor-pointer"
-                    >
-                      Hủy
-                    </button>
-                    <button
-                      type="button"
-                      onClick={confirmResetDefaults}
-                      className="h-11 rounded-xl bg-brand-primary hover:bg-brand-primary-hover text-white text-sm font-bold cursor-pointer"
-                    >
-                      Khôi phục
-                    </button>
-                  </div>
+                  <FormActionBar
+                    onCancel={() => setActiveModal(null)}
+                    saveType="button"
+                    onSave={confirmResetDefaults}
+                    saveLabel="Khôi phục"
+                  />
                 </div>
               )}
 
@@ -1565,28 +1546,20 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                       thể khôi phục.
                     </p>
                   </div>
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <button
-                      type="button"
-                      onClick={() => setActiveModal(null)}
-                      className="h-11 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold cursor-pointer"
-                    >
-                      Hủy
-                    </button>
-                    <button
-                      type="button"
-                      onClick={confirmEmptyTrash}
-                      className="h-11 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-bold cursor-pointer"
-                    >
-                      Xóa tất cả
-                    </button>
-                  </div>
+                  <FormActionBar
+                    onCancel={() => setActiveModal(null)}
+                    saveType="button"
+                    onSave={confirmEmptyTrash}
+                    saveLabel="Xóa hết"
+                    saveVariant="danger"
+                  />
                 </div>
               )}
             </motion.div>
           </motion.div>
         )}
       </AnimatePresence>
+      </ModalPortal>
 
       {/* PIN Modal */}
       {pinDialog && (

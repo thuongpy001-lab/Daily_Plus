@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ChevronLeft, Plus, Edit3, Trash2, RotateCcw, CalendarClock, Check, X } from 'lucide-react';
 import { MonthlyPresetItem, ReminderCalendarType } from '../types/hub';
+import { FormActionBar } from './FormActionBar';
 import {
   clampMonthDay,
   loadMonthlyPresets,
@@ -331,21 +332,11 @@ export const MonthlyPresetsSettings: React.FC<MonthlyPresetsSettingsProps> = ({ 
               </div>
             )}
 
-            <div className="flex items-center justify-end gap-2 pt-1">
-              <button
-                type="button"
-                onClick={resetForm}
-                className="h-9 px-3 rounded-xl bg-white border border-slate-200 text-slate-600 text-xs font-semibold cursor-pointer"
-              >
-                Hủy
-              </button>
-              <button
-                type="submit"
-                className="h-9 px-4 rounded-xl bg-brand-primary hover:bg-brand-primary-hover text-white text-xs font-bold cursor-pointer"
-              >
-                {editingId ? 'Lưu mẫu' : 'Thêm mẫu'}
-              </button>
-            </div>
+            <FormActionBar
+              onCancel={resetForm}
+              saveLabel="Lưu"
+              bordered
+            />
           </form>
         )}
 

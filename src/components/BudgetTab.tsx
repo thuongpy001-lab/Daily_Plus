@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
+import { FormActionBar, ModalPortal } from './FormActionBar';
 import {
   Plus,
   Trash2,
@@ -1604,6 +1605,7 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
         </div>
       )}
 
+      <ModalPortal>
       {/* ==================== POPUP: CREATE / EDIT TICKET ==================== */}
       <AnimatePresence>
         {isTicketModalOpen && (
@@ -1617,11 +1619,11 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
               exit={{ y: 40, opacity: 0 }}
               transition={{ duration: 0.18 }}
               onClick={(e) => e.stopPropagation()}
-              className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200 shadow-2xl p-4 pb-[max(20px,env(safe-area-inset-bottom))] max-h-[90vh] overflow-y-auto"
+              className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200 shadow-2xl p-4 pb-[max(20px,env(safe-area-inset-bottom))] flex flex-col max-h-[90dvh]"
             >
-              <div className="w-10 h-1.5 bg-slate-300 rounded-full mx-auto mb-3 sm:hidden" />
+              <div className="w-10 h-1.5 bg-slate-300 rounded-full mx-auto mb-3 sm:hidden shrink-0" />
 
-              <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
+              <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100 shrink-0">
                 <h2 className="text-base font-bold text-slate-900">
                   {editingTicketId ? 'Sửa phiếu' : 'Tạo phiếu'}
                 </h2>
@@ -1629,13 +1631,18 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
                   type="button"
                   onClick={() => setIsTicketModalOpen(false)}
                   aria-label="Đóng"
-                  className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-500 hover:bg-slate-100 cursor-pointer"
+                  className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-500 hover:bg-slate-100 cursor-pointer shrink-0"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
-              <form onSubmit={handleSaveTicket} noValidate className="space-y-3.5 pt-3.5">
+              <form
+                id="budget-ticket-form"
+                onSubmit={handleSaveTicket}
+                noValidate
+                className="flex-1 min-h-0 overflow-y-auto space-y-3.5 py-3 pr-0.5"
+              >
                 <div>
                   <label
                     htmlFor="modal-budget-amount"
@@ -1709,22 +1716,14 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
                   </div>
                 )}
 
-                <div className="flex items-center gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => setIsTicketModalOpen(false)}
-                    className="flex-1 h-11 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-sm font-semibold transition-colors cursor-pointer"
-                  >
-                    Hủy
-                  </button>
-                  <button
-                    type="submit"
-                    className="flex-1 h-11 bg-gradient-to-r from-brand-primary to-brand-secondary hover:from-brand-primary-hover hover:to-brand-secondary-hover text-white rounded-xl text-sm font-bold shadow-xs transition-all cursor-pointer"
-                  >
-                    {editingTicketId ? 'Lưu' : 'Tạo phiếu'}
-                  </button>
-                </div>
               </form>
+
+              <FormActionBar
+                formId="budget-ticket-form"
+                onCancel={() => setIsTicketModalOpen(false)}
+                saveLabel="Lưu"
+                bordered
+              />
             </motion.div>
           </div>
         )}
@@ -1743,23 +1742,28 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
               exit={{ y: 40, opacity: 0 }}
               transition={{ duration: 0.16 }}
               onClick={(e) => e.stopPropagation()}
-              className="w-full sm:max-w-sm bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200 shadow-2xl p-4 pb-[max(20px,env(safe-area-inset-bottom))]"
+              className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200 shadow-2xl p-4 pb-[max(20px,env(safe-area-inset-bottom))] flex flex-col max-h-[90dvh]"
             >
-              <div className="w-10 h-1.5 bg-slate-300 rounded-full mx-auto mb-3 sm:hidden" />
+              <div className="w-10 h-1.5 bg-slate-300 rounded-full mx-auto mb-3 sm:hidden shrink-0" />
 
-              <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
+              <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100 shrink-0">
                 <h2 className="text-base font-bold text-slate-900">Sửa khoản chi</h2>
                 <button
                   type="button"
                   onClick={() => setEditingEntry(null)}
                   aria-label="Đóng"
-                  className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-500 hover:bg-slate-100 cursor-pointer"
+                  className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-500 hover:bg-slate-100 cursor-pointer shrink-0"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
-              <form onSubmit={handleSaveEditedEntry} noValidate className="space-y-3 pt-3.5">
+              <form
+                id="budget-entry-edit-form"
+                onSubmit={handleSaveEditedEntry}
+                noValidate
+                className="flex-1 min-h-0 overflow-y-auto space-y-3 py-3 pr-0.5"
+              >
                 <div>
                   <label
                     htmlFor="edit-entry-amount"
@@ -1886,22 +1890,14 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
                   </div>
                 )}
 
-                <div className="flex items-center gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => setEditingEntry(null)}
-                    className="flex-1 h-11 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-sm font-semibold cursor-pointer"
-                  >
-                    Hủy
-                  </button>
-                  <button
-                    type="submit"
-                    className="flex-1 h-11 bg-brand-primary hover:bg-brand-primary-hover text-white rounded-xl text-sm font-bold cursor-pointer"
-                  >
-                    Lưu
-                  </button>
-                </div>
               </form>
+
+              <FormActionBar
+                formId="budget-entry-edit-form"
+                onCancel={() => setEditingEntry(null)}
+                saveLabel="Lưu"
+                bordered
+              />
             </motion.div>
           </div>
         )}
@@ -2070,22 +2066,13 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
                   {getTicketDisplayName(ticketToDelete)} · {ticketToDelete.entries.length} khoản
                 </p>
               </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setTicketToDelete(null)}
-                  className="flex-1 h-11 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-sm font-semibold cursor-pointer"
-                >
-                  Hủy
-                </button>
-                <button
-                  type="button"
-                  onClick={handleConfirmDeleteTicket}
-                  className="flex-1 h-11 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-sm font-bold cursor-pointer"
-                >
-                  Xóa
-                </button>
-              </div>
+              <FormActionBar
+                onCancel={() => setTicketToDelete(null)}
+                saveType="button"
+                onSave={handleConfirmDeleteTicket}
+                saveLabel="Xóa"
+                saveVariant="danger"
+              />
             </motion.div>
           </div>
         )}
@@ -2351,6 +2338,7 @@ export const BudgetTab: React.FC<BudgetTabProps> = ({
           </div>
         )}
       </AnimatePresence>
+      </ModalPortal>
     </div>
   );
 };

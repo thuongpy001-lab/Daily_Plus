@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
+import { FormActionBar, ModalPortal } from './FormActionBar';
 import {
   History,
   Download,
@@ -1144,6 +1145,7 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
         </div>
       )}
 
+      <ModalPortal>
       {/* ==================== MODAL: SELECT RECORDS TO EXPORT EXCEL ==================== */}
       <AnimatePresence>
         {showExportModal && (
@@ -1238,19 +1240,20 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
                 </div>
               )}
 
-              <div className="flex items-center gap-2 pt-3 border-t border-slate-100 mt-1 shrink-0">
+              <div className="grid grid-cols-2 gap-2.5 pt-3 border-t border-slate-100 mt-1 shrink-0">
                 <button
                   type="button"
                   onClick={() => setShowExportModal(false)}
-                  className="flex-1 h-11 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-sm font-semibold cursor-pointer"
+                  className="h-11 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
                 >
-                  Hủy
+                  <X className="w-4 h-4 shrink-0 text-slate-500" />
+                  <span>Hủy</span>
                 </button>
                 <button
                   type="button"
                   disabled={selectedExportIds.length === 0}
                   onClick={handleConfirmExport}
-                  className={`flex-1 h-11 rounded-xl text-sm font-bold flex items-center justify-center gap-1.5 transition-all ${
+                  className={`h-11 rounded-xl text-sm font-bold inline-flex items-center justify-center gap-1.5 transition-all whitespace-nowrap ${
                     selectedExportIds.length > 0
                       ? 'bg-gradient-to-r from-brand-primary to-brand-secondary hover:from-brand-primary-hover hover:to-brand-secondary-hover text-white shadow-xs cursor-pointer'
                       : 'bg-slate-100 text-slate-400 cursor-not-allowed'
@@ -1364,28 +1367,21 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
             <p className="text-xs text-slate-500 mt-1.5 leading-relaxed">
               Hành động này sẽ xóa vĩnh viễn tất cả {records.length} bản ghi phân bổ thu nhập đã lưu trên trình duyệt của bạn.
             </p>
-            <div className="flex items-center gap-2 mt-5">
-              <button
-                type="button"
-                onClick={() => setShowClearConfirm(false)}
-                className="flex-1 h-11 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-sm font-semibold transition-all cursor-pointer"
-              >
-                Hủy
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onClearAll();
-                  setShowClearConfirm(false);
-                }}
-                className="flex-1 h-11 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-sm font-bold transition-all shadow-xs cursor-pointer"
-              >
-                Xóa hết
-              </button>
-            </div>
+            <FormActionBar
+              onCancel={() => setShowClearConfirm(false)}
+              saveType="button"
+              onSave={() => {
+                onClearAll();
+                setShowClearConfirm(false);
+              }}
+              saveLabel="Xóa hết"
+              saveVariant="danger"
+              className="mt-5"
+            />
           </motion.div>
         </div>
       )}
+      </ModalPortal>
     </div>
   );
 };

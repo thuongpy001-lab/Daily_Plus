@@ -27,6 +27,7 @@ import {
 import { DateTimePickerField } from './DateTimePickerField';
 import { useVoiceMoneyInput } from '../hooks/useVoiceMoneyInput';
 import { AmountSuggestionBar, VoiceMoneyButton } from './MoneyAssistBar';
+import { FormActionBar, ModalPortal } from './FormActionBar';
 
 interface DebtFundTabProps {
   externalFunds?: DebtFund[];
@@ -373,9 +374,9 @@ export const DebtFundTab: React.FC<DebtFundTabProps> = ({
     setEditingEntry(null);
   };
 
-  // --- Shared Modals ---
+  // --- Shared Modals (portaled to body to sit above BottomNav z-40) ---
   const renderModals = () => (
-    <>
+    <ModalPortal>
       {/* Create / Edit Debt Fund Modal */}
       <AnimatePresence>
         {isFundModalOpen && (
@@ -392,7 +393,7 @@ export const DebtFundTab: React.FC<DebtFundTabProps> = ({
               className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200 shadow-2xl p-4 pb-[max(20px,env(safe-area-inset-bottom))] flex flex-col max-h-[90dvh]"
             >
               <div className="w-10 h-1.5 bg-slate-300 rounded-full mx-auto mb-3 sm:hidden shrink-0" />
-              <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
+              <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100 shrink-0">
                 <h3 className="text-base font-bold text-slate-900">
                   {editingFundId ? 'Sửa quỹ nợ' : 'Tạo quỹ nợ mới'}
                 </h3>
@@ -400,13 +401,17 @@ export const DebtFundTab: React.FC<DebtFundTabProps> = ({
                   type="button"
                   onClick={() => setIsFundModalOpen(false)}
                   aria-label="Đóng"
-                  className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-500 hover:bg-slate-100 cursor-pointer"
+                  className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-500 hover:bg-slate-100 cursor-pointer shrink-0"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
-              <form onSubmit={handleSaveFund} className="pt-3 space-y-3 overflow-y-auto">
+              <form
+                id="debt-fund-form"
+                onSubmit={handleSaveFund}
+                className="flex-1 min-h-0 overflow-y-auto py-3 space-y-3 pr-0.5"
+              >
                 <div>
                   <label
                     htmlFor="debt-fund-title"
@@ -463,22 +468,14 @@ export const DebtFundTab: React.FC<DebtFundTabProps> = ({
                   </div>
                 )}
 
-                <div className="flex items-center gap-2 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setIsFundModalOpen(false)}
-                    className="flex-1 h-11 text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer transition-colors"
-                  >
-                    Hủy
-                  </button>
-                  <button
-                    type="submit"
-                    className="flex-1 h-11 text-sm font-bold text-white bg-gradient-to-r from-brand-primary to-brand-secondary hover:from-brand-primary-hover hover:to-brand-secondary-hover rounded-xl cursor-pointer shadow-xs transition-all"
-                  >
-                    {editingFundId ? 'Lưu thay đổi' : 'Tạo quỹ nợ'}
-                  </button>
-                </div>
               </form>
+
+              <FormActionBar
+                formId="debt-fund-form"
+                onCancel={() => setIsFundModalOpen(false)}
+                saveLabel="Lưu"
+                bordered
+              />
             </motion.div>
           </div>
         )}
@@ -500,19 +497,23 @@ export const DebtFundTab: React.FC<DebtFundTabProps> = ({
               className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200 shadow-2xl p-4 pb-[max(20px,env(safe-area-inset-bottom))] flex flex-col max-h-[90dvh]"
             >
               <div className="w-10 h-1.5 bg-slate-300 rounded-full mx-auto mb-3 sm:hidden shrink-0" />
-              <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
+              <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100 shrink-0">
                 <h3 className="text-base font-bold text-slate-900">Sửa khoản nợ</h3>
                 <button
                   type="button"
                   onClick={() => setEditingEntry(null)}
                   aria-label="Đóng"
-                  className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-500 hover:bg-slate-100 cursor-pointer"
+                  className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-500 hover:bg-slate-100 cursor-pointer shrink-0"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
-              <form onSubmit={handleSaveEditedEntry} className="pt-3 space-y-3 overflow-y-auto">
+              <form
+                id="debt-entry-edit-form"
+                onSubmit={handleSaveEditedEntry}
+                className="flex-1 min-h-0 overflow-y-auto py-3 space-y-3 pr-0.5"
+              >
                 <div>
                   <label
                     htmlFor="edit-debt-entry-detail"
@@ -582,22 +583,14 @@ export const DebtFundTab: React.FC<DebtFundTabProps> = ({
                   </div>
                 )}
 
-                <div className="flex items-center gap-2 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setEditingEntry(null)}
-                    className="flex-1 h-11 text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer transition-colors"
-                  >
-                    Hủy
-                  </button>
-                  <button
-                    type="submit"
-                    className="flex-1 h-11 text-sm font-bold text-white bg-gradient-to-r from-brand-primary to-brand-secondary hover:from-brand-primary-hover hover:to-brand-secondary-hover rounded-xl cursor-pointer shadow-xs transition-all"
-                  >
-                    Lưu khoản nợ
-                  </button>
-                </div>
               </form>
+
+              <FormActionBar
+                formId="debt-entry-edit-form"
+                onCancel={() => setEditingEntry(null)}
+                saveLabel="Lưu"
+                bordered
+              />
             </motion.div>
           </div>
         )}
@@ -630,27 +623,18 @@ export const DebtFundTab: React.FC<DebtFundTabProps> = ({
                   </p>
                 </div>
               </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setFundToDelete(null)}
-                  className="flex-1 h-10 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer transition-colors"
-                >
-                  Hủy
-                </button>
-                <button
-                  type="button"
-                  onClick={handleConfirmDeleteFund}
-                  className="flex-1 h-10 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-xl cursor-pointer transition-colors"
-                >
-                  Xóa quỹ
-                </button>
-              </div>
+              <FormActionBar
+                onCancel={() => setFundToDelete(null)}
+                saveType="button"
+                onSave={handleConfirmDeleteFund}
+                saveLabel="Xóa"
+                saveVariant="danger"
+              />
             </motion.div>
           </div>
         )}
       </AnimatePresence>
-    </>
+    </ModalPortal>
   );
 
   // --- DETAIL VIEW (INSIDE A DEBT FUND) ---

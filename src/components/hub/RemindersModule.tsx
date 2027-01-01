@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { FormActionBar, ModalPortal } from '../FormActionBar';
 import {
   BellRing,
   Plus,
@@ -1242,21 +1243,11 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
             </div>
           )}
 
-          <div className="flex items-center justify-end gap-2 pt-1">
-            <button
-              type="button"
-              onClick={resetForm}
-              className="h-11 px-4 text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer transition-colors"
-            >
-              Hủy
-            </button>
-            <button
-              type="submit"
-              className="h-11 px-5 text-sm font-bold text-white bg-gradient-to-r from-brand-primary to-brand-secondary hover:from-brand-primary-hover hover:to-brand-secondary-hover rounded-xl cursor-pointer shadow-xs transition-all"
-            >
-              {editingId ? 'Lưu thay đổi' : 'Lưu nhắc nhở'}
-            </button>
-          </div>
+          <FormActionBar
+            onCancel={resetForm}
+            saveLabel="Lưu"
+            bordered
+          />
         </form>
       )}
 
@@ -1666,16 +1657,18 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
 
       {/* Monthly Completion Modal (Optional Actual Amount + Short Note) */}
       {completionModal && (
+        <ModalPortal>
         <div
-          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-3"
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4"
           onClick={() => setCompletionModal(null)}
         >
           <form
             onSubmit={confirmMonthlyCompletion}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm bg-white rounded-2xl border border-slate-200 shadow-xl p-4 space-y-3"
+            className="w-full sm:max-w-sm bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200 shadow-2xl p-4 pb-[max(20px,env(safe-area-inset-bottom))] space-y-3"
           >
-            <div className="flex items-start justify-between gap-2">
+            <div className="w-10 h-1.5 bg-slate-300 rounded-full mx-auto sm:hidden" />
+            <div className="flex items-start justify-between gap-2 pb-2 border-b border-slate-100">
               <div className="min-w-0">
                 <div className="text-sm font-extrabold text-slate-900 leading-snug">
                   Hoàn thành {formatMonthKeyLabel(completionModal.monthKey)}
@@ -1688,7 +1681,7 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
                 type="button"
                 onClick={() => setCompletionModal(null)}
                 aria-label="Đóng"
-                className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer shrink-0"
+                className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-500 hover:bg-slate-100 cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1743,24 +1736,15 @@ export const RemindersModule: React.FC<RemindersModuleProps> = ({
               />
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => setCompletionModal(null)}
-                className="h-10 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold cursor-pointer"
-              >
-                Hủy
-              </button>
-              <button
-                type="submit"
-                className="h-10 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
-              >
-                <Check className="w-3.5 h-3.5 stroke-[2.5]" />
-                <span>Xác nhận đã xong</span>
-              </button>
-            </div>
+            <FormActionBar
+              onCancel={() => setCompletionModal(null)}
+              saveLabel="Xác nhận"
+              saveVariant="success"
+              bordered
+            />
           </form>
         </div>
+        </ModalPortal>
       )}
     </div>
   );
